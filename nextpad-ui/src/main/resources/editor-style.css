@@ -1,0 +1,18 @@
+/* Line number area - full height background */
+.paragraph-box:left {
+    -fx-background-color: #ebe8e0;
+}
+
+.left-bar {
+    -fx-background-color: #ebe8e0;
+}
+
+/* Alternative selector */
+.code-area > .left-bar {
+    -fx-background-color: #ebe8e0;
+}
+
+/* Try direct styling */
+.styled-text-area .left-bar {
+    -fx-background-color: #ebe8e0;
+}

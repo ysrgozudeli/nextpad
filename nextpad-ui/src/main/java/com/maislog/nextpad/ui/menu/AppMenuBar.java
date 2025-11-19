@@ -1,0 +1,110 @@
+package com.maislog.nextpad.ui.menu;
+
+import javafx.scene.control.Menu;
+import javafx.scene.control.MenuBar;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.input.KeyCombination;
+
+/**
+ * Main application menu bar.
+ */
+public class AppMenuBar extends MenuBar {
+
+    public AppMenuBar() {
+        createMenus();
+    }
+
+    private void createMenus() {
+        // File Menu
+        Menu fileMenu = new Menu("File");
+        MenuItem newItem = createMenuItem("New", "Ctrl+N");
+        MenuItem openItem = createMenuItem("Open", "Ctrl+O");
+        MenuItem saveItem = createMenuItem("Save", "Ctrl+S");
+        MenuItem saveAsItem = createMenuItem("Save As", "Ctrl+Shift+S");
+        MenuItem closeItem = createMenuItem("Close Tab", "Ctrl+W");
+        MenuItem exitItem = createMenuItem("Exit", "Alt+F4");
+
+        fileMenu.getItems().addAll(
+                newItem, openItem,
+                new SeparatorMenuItem(),
+                saveItem, saveAsItem,
+                new SeparatorMenuItem(),
+                closeItem,
+                new SeparatorMenuItem(),
+                exitItem
+        );
+
+        // Edit Menu
+        Menu editMenu = new Menu("Edit");
+        MenuItem undoItem = createMenuItem("Undo", "Ctrl+Z");
+        MenuItem redoItem = createMenuItem("Redo", "Ctrl+Y");
+        MenuItem cutItem = createMenuItem("Cut", "Ctrl+X");
+        MenuItem copyItem = createMenuItem("Copy", "Ctrl+C");
+        MenuItem pasteItem = createMenuItem("Paste", "Ctrl+V");
+        MenuItem selectAllItem = createMenuItem("Select All", "Ctrl+A");
+
+        editMenu.getItems().addAll(
+                undoItem, redoItem,
+                new SeparatorMenuItem(),
+                cutItem, copyItem, pasteItem,
+                new SeparatorMenuItem(),
+                selectAllItem
+        );
+
+        // Search Menu
+        Menu searchMenu = new Menu("Search");
+        MenuItem findItem = createMenuItem("Find", "Ctrl+F");
+        MenuItem replaceItem = createMenuItem("Replace", "Ctrl+H");
+
+        searchMenu.getItems().addAll(findItem, replaceItem);
+
+        // View Menu
+        Menu viewMenu = new Menu("View");
+        MenuItem zoomInItem = createMenuItem("Zoom In", "Ctrl+Plus");
+        MenuItem zoomOutItem = createMenuItem("Zoom Out", "Ctrl+Minus");
+        MenuItem resetZoomItem = createMenuItem("Reset Zoom", "Ctrl+0");
+
+        viewMenu.getItems().addAll(zoomInItem, zoomOutItem, resetZoomItem);
+
+        // Tools Menu
+        Menu toolsMenu = new Menu("Tools");
+        MenuItem settingsItem = createMenuItem("Settings", "Ctrl+,");
+
+        toolsMenu.getItems().add(settingsItem);
+
+        // Help Menu
+        Menu helpMenu = new Menu("Help");
+        MenuItem aboutItem = createMenuItem("About", null);
+
+        helpMenu.getItems().add(aboutItem);
+
+        getMenus().addAll(fileMenu, editMenu, searchMenu, viewMenu, toolsMenu, helpMenu);
+    }
+
+    private MenuItem createMenuItem(String text, String accelerator) {
+        MenuItem item = new MenuItem(text);
+        if (accelerator != null) {
+            item.setAccelerator(KeyCombination.valueOf(accelerator));
+        }
+        return item;
+    }
+
+    /**
+     * Gets a menu item by its text for setting actions.
+     */
+    public MenuItem getMenuItem(String menuText, String itemText) {
+        for (Menu menu : getMenus()) {
+            if (menu.getText().equals(menuText)) {
+                for (var item : menu.getItems()) {
+                    if (item instanceof MenuItem menuItem &&
+                        menuItem.getText() != null &&
+                        menuItem.getText().equals(itemText)) {
+                        return menuItem;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+}
