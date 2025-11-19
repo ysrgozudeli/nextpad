@@ -535,8 +535,13 @@ public class CodeEditor extends CodeArea {
     }
 
     private int getCaretPositionAt(double x, double y) {
-        // This is a simplified version - RichTextFX doesn't provide direct x,y to position conversion
-        // We'll use the current caret position as approximation
-        return getCaretPosition();
+        // Use RichTextFX's hit() method to convert mouse coordinates to text position
+        try {
+            org.fxmisc.richtext.CharacterHit hit = hit(x, y);
+            return hit.getInsertionIndex();
+        } catch (Exception e) {
+            // Fallback to current caret position if hit detection fails
+            return getCaretPosition();
+        }
     }
 }
