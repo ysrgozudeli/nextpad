@@ -4,6 +4,8 @@ import com.maislog.nextpad.core.document.Document;
 import javafx.geometry.Insets;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.Background;
 import javafx.scene.layout.BackgroundFill;
@@ -15,7 +17,10 @@ import javafx.scene.text.Font;
 import javafx.scene.text.Text;
 import org.fxmisc.richtext.CodeArea;
 import org.fxmisc.richtext.LineNumberFactory;
+import org.fxmisc.richtext.model.PlainTextChange;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.IntFunction;
 
 /**
@@ -27,6 +32,13 @@ public class CodeEditor extends CodeArea {
     private double fontSize = 14.0; // Default font size
     private static final double MIN_FONT_SIZE = 8.0;
     private static final double MAX_FONT_SIZE = 72.0;
+
+    // Column selection mode
+    private boolean columnSelectionMode = false;
+    private int columnStartLine = -1;
+    private int columnStartCol = -1;
+    private int columnEndLine = -1;
+    private int columnEndCol = -1;
 
     public CodeEditor() {
         super();
@@ -78,6 +90,52 @@ public class CodeEditor extends CodeArea {
                     zoomOut();
                 }
                 event.consume();
+            }
+        });
+
+        // Handle Alt+Shift+Click for column selection
+        setOnMousePressed(event -> {
+            if (event.isAltDown() && event.isShiftDown() && event.getButton() == MouseButton.PRIMARY) {
+                startColumnSelection(event);
+                event.consume();
+            }
+        });
+
+        setOnMouseDragged(event -> {
+            if (columnSelectionMode) {
+                updateColumnSelection(event);
+                event.consume();
+            }
+        });
+
+        setOnMouseReleased(event -> {
+            if (columnSelectionMode) {
+                finishColumnSelection();
+                event.consume();
+            }
+        });
+
+        // Handle typing in column selection mode
+        addEventFilter(KeyEvent.KEY_TYPED, event -> {
+            if (columnSelectionMode && !event.getCharacter().isEmpty() && !event.isControlDown()) {
+                insertTextInColumnSelection(event.getCharacter());
+                event.consume();
+            }
+        });
+
+        // Handle backspace/delete in column selection mode
+        addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (columnSelectionMode) {
+                if (event.getCode() == KeyCode.BACK_SPACE) {
+                    deleteInColumnSelection(true);
+                    event.consume();
+                } else if (event.getCode() == KeyCode.DELETE) {
+                    deleteInColumnSelection(false);
+                    event.consume();
+                } else if (event.getCode() == KeyCode.ESCAPE) {
+                    exitColumnSelectionMode();
+                    event.consume();
+                }
             }
         });
     }
@@ -234,5 +292,194 @@ public class CodeEditor extends CodeArea {
     }
 
     public record CursorPosition(int line, int column) {
+    }
+
+    // Column selection methods
+
+    private void startColumnSelection(MouseEvent event) {
+        columnSelectionMode = true;
+        int pos = getCaretPositionAt(event.getX(), event.getY());
+        CursorPosition cursorPos = positionToLineColumn(pos);
+        columnStartLine = cursorPos.line();
+        columnStartCol = cursorPos.column();
+        columnEndLine = columnStartLine;
+        columnEndCol = columnStartCol;
+        System.out.println("Column selection started at line " + columnStartLine + ", col " + columnStartCol);
+    }
+
+    private void updateColumnSelection(MouseEvent event) {
+        int pos = getCaretPositionAt(event.getX(), event.getY());
+        CursorPosition cursorPos = positionToLineColumn(pos);
+        columnEndLine = cursorPos.line();
+        columnEndCol = cursorPos.column();
+        highlightColumnSelection();
+    }
+
+    private void finishColumnSelection() {
+        System.out.println("Column selection finished: lines " + columnStartLine + "-" + columnEndLine +
+                         ", cols " + columnStartCol + "-" + columnEndCol);
+        highlightColumnSelection();
+    }
+
+    private void highlightColumnSelection() {
+        // Visual feedback - select the column range
+        int minLine = Math.min(columnStartLine, columnEndLine);
+        int maxLine = Math.max(columnStartLine, columnEndLine);
+        int minCol = Math.min(columnStartCol, columnEndCol);
+        int maxCol = Math.max(columnStartCol, columnEndCol);
+
+        // Clear existing selection and select the column
+        selectRange(0, 0);
+
+        StringBuilder selectedText = new StringBuilder();
+        for (int line = minLine; line <= maxLine; line++) {
+            String lineText = getLineText(line);
+            int startCol = Math.min(minCol - 1, lineText.length());
+            int endCol = Math.min(maxCol, lineText.length());
+            if (startCol < lineText.length()) {
+                selectedText.append(lineText, startCol, endCol);
+                if (line < maxLine) {
+                    selectedText.append("\n");
+                }
+            }
+        }
+
+        setStyle(getStyle() + " -fx-highlight-fill: rgba(173, 216, 230, 0.5);");
+    }
+
+    private void insertTextInColumnSelection(String text) {
+        int minLine = Math.min(columnStartLine, columnEndLine);
+        int maxLine = Math.max(columnStartLine, columnEndLine);
+        int col = Math.min(columnStartCol, columnEndCol);
+
+        ignoreTextChanges = true;
+
+        // Insert text on each line in the selection
+        for (int line = minLine; line <= maxLine; line++) {
+            int pos = lineColumnToPosition(line, col);
+            if (pos >= 0 && pos <= getLength()) {
+                insertText(pos, text);
+            }
+        }
+
+        ignoreTextChanges = false;
+        if (document != null) {
+            document.setContent(getText());
+        }
+
+        // Update column positions
+        columnStartCol += text.length();
+        columnEndCol += text.length();
+    }
+
+    private void deleteInColumnSelection(boolean backspace) {
+        int minLine = Math.min(columnStartLine, columnEndLine);
+        int maxLine = Math.max(columnStartLine, columnEndLine);
+        int minCol = Math.min(columnStartCol, columnEndCol);
+        int maxCol = Math.max(columnStartCol, columnEndCol);
+
+        ignoreTextChanges = true;
+
+        // Delete from bottom to top to maintain position integrity
+        for (int line = maxLine; line >= minLine; line--) {
+            String lineText = getLineText(line);
+            if (backspace && minCol > 1) {
+                int pos = lineColumnToPosition(line, minCol - 1);
+                if (pos >= 0 && pos < getLength()) {
+                    deleteText(pos, pos + 1);
+                }
+            } else if (!backspace && minCol <= lineText.length()) {
+                int pos = lineColumnToPosition(line, minCol);
+                if (pos >= 0 && pos < getLength()) {
+                    deleteText(pos, pos + 1);
+                }
+            }
+        }
+
+        ignoreTextChanges = false;
+        if (document != null) {
+            document.setContent(getText());
+        }
+
+        if (backspace && minCol > 1) {
+            columnStartCol--;
+            columnEndCol--;
+        }
+    }
+
+    private void exitColumnSelectionMode() {
+        columnSelectionMode = false;
+        columnStartLine = -1;
+        columnStartCol = -1;
+        columnEndLine = -1;
+        columnEndCol = -1;
+        System.out.println("Exited column selection mode");
+    }
+
+    private CursorPosition positionToLineColumn(int pos) {
+        String text = getText(0, Math.min(pos, getLength()));
+        int line = 1;
+        int lastNewlinePos = -1;
+
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == '\n') {
+                line++;
+                lastNewlinePos = i;
+            }
+        }
+
+        int column = pos - lastNewlinePos;
+        return new CursorPosition(line, column);
+    }
+
+    private int lineColumnToPosition(int line, int column) {
+        String text = getText();
+        int currentLine = 1;
+        int pos = 0;
+
+        for (int i = 0; i < text.length(); i++) {
+            if (currentLine == line) {
+                int lineStart = i;
+                int col = 1;
+                while (i < text.length() && text.charAt(i) != '\n' && col < column) {
+                    i++;
+                    col++;
+                }
+                return lineStart + column - 1;
+            }
+            if (text.charAt(i) == '\n') {
+                currentLine++;
+            }
+        }
+
+        return text.length();
+    }
+
+    private String getLineText(int line) {
+        String text = getText();
+        int currentLine = 1;
+        int lineStart = 0;
+
+        for (int i = 0; i < text.length(); i++) {
+            if (currentLine == line) {
+                lineStart = i;
+                int lineEnd = i;
+                while (lineEnd < text.length() && text.charAt(lineEnd) != '\n') {
+                    lineEnd++;
+                }
+                return text.substring(lineStart, lineEnd);
+            }
+            if (text.charAt(i) == '\n') {
+                currentLine++;
+            }
+        }
+
+        return "";
+    }
+
+    private int getCaretPositionAt(double x, double y) {
+        // This is a simplified version - RichTextFX doesn't provide direct x,y to position conversion
+        // We'll use the current caret position as approximation
+        return getCaretPosition();
     }
 }
