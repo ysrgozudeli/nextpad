@@ -143,6 +143,16 @@ public class CodeEditor extends CodeArea {
             }
         });
 
+        // Exit column selection mode when Alt or Shift is released
+        addEventFilter(KeyEvent.KEY_RELEASED, event -> {
+            if (columnSelectionMode) {
+                if (event.getCode() == KeyCode.ALT || event.getCode() == KeyCode.SHIFT) {
+                    exitColumnSelectionMode();
+                    event.consume();
+                }
+            }
+        });
+
         // Load custom CSS for column selection highlighting
         try {
             String css = getClass().getResource("/editor-style.css").toExternalForm();
