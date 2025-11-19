@@ -98,14 +98,14 @@ public class CodeEditor extends CodeArea {
         });
 
         // Handle Alt+Shift+Click for column selection
-        setOnMousePressed(event -> {
+        addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
             if (event.isAltDown() && event.isShiftDown() && event.getButton() == MouseButton.PRIMARY) {
                 startColumnSelection(event);
                 event.consume();
             }
         });
 
-        setOnMouseDragged(event -> {
+        addEventFilter(MouseEvent.MOUSE_DRAGGED, event -> {
             if (columnSelectionMode) {
                 updateColumnSelection(event);
                 event.consume();
@@ -320,16 +320,27 @@ public class CodeEditor extends CodeArea {
 
     private void startColumnSelection(MouseEvent event) {
         columnSelectionMode = true;
+
+        // Clear any existing default selection
+        selectRange(0, 0);
+
         int pos = getCaretPositionAt(event.getX(), event.getY());
         CursorPosition cursorPos = positionToLineColumn(pos);
         columnStartLine = cursorPos.line();
         columnStartCol = cursorPos.column();
         columnEndLine = columnStartLine;
         columnEndCol = columnStartCol;
+
+        // Position caret at the start position
+        moveTo(pos);
+
         System.out.println("Column selection started at line " + columnStartLine + ", col " + columnStartCol);
     }
 
     private void updateColumnSelection(MouseEvent event) {
+        // Clear any default selection that might have been created
+        selectRange(0, 0);
+
         int pos = getCaretPositionAt(event.getX(), event.getY());
         CursorPosition cursorPos = positionToLineColumn(pos);
         columnEndLine = cursorPos.line();
