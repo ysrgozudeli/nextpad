@@ -16,3 +16,9 @@
 .styled-text-area .left-bar {
     -fx-background-color: #ebe8e0;
 }
+
+/* Column selection highlighting */
+.column-selection {
+    -fx-fill: #000000;
+    -fx-background-color: rgba(173, 216, 230, 0.5);
+}

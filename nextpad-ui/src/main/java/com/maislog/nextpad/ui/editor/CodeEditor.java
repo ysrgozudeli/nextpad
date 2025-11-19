@@ -18,8 +18,12 @@ import javafx.scene.text.Text;
 import org.fxmisc.richtext.CodeArea;
 import org.fxmisc.richtext.LineNumberFactory;
 import org.fxmisc.richtext.model.PlainTextChange;
+import org.fxmisc.richtext.model.StyleSpans;
+import org.fxmisc.richtext.model.StyleSpansBuilder;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.IntFunction;
 
@@ -138,6 +142,14 @@ public class CodeEditor extends CodeArea {
                 }
             }
         });
+
+        // Load custom CSS for column selection highlighting
+        try {
+            String css = getClass().getResource("/editor-style.css").toExternalForm();
+            getStylesheets().add(css);
+        } catch (Exception e) {
+            System.err.println("Failed to load editor-style.css: " + e.getMessage());
+        }
     }
 
     /**
@@ -322,29 +334,60 @@ public class CodeEditor extends CodeArea {
     }
 
     private void highlightColumnSelection() {
-        // Visual feedback - select the column range
+        // Visual feedback - apply styling to the column range
         int minLine = Math.min(columnStartLine, columnEndLine);
         int maxLine = Math.max(columnStartLine, columnEndLine);
         int minCol = Math.min(columnStartCol, columnEndCol);
         int maxCol = Math.max(columnStartCol, columnEndCol);
 
-        // Clear existing selection and select the column
-        selectRange(0, 0);
+        // Build style spans for the entire text
+        StyleSpansBuilder<Collection<String>> spansBuilder = new StyleSpansBuilder<>();
+        String text = getText();
+        int pos = 0;
 
-        StringBuilder selectedText = new StringBuilder();
+        // Track which positions should be highlighted
+        List<int[]> highlightRanges = new ArrayList<>();
         for (int line = minLine; line <= maxLine; line++) {
+            int lineStart = lineColumnToPosition(line, 1);
             String lineText = getLineText(line);
             int startCol = Math.min(minCol - 1, lineText.length());
             int endCol = Math.min(maxCol, lineText.length());
-            if (startCol < lineText.length()) {
-                selectedText.append(lineText, startCol, endCol);
-                if (line < maxLine) {
-                    selectedText.append("\n");
-                }
+
+            if (startCol < lineText.length() && startCol < endCol) {
+                int rangeStart = lineStart + startCol;
+                int rangeEnd = lineStart + endCol;
+                highlightRanges.add(new int[]{rangeStart, rangeEnd});
             }
         }
 
-        setStyle(getStyle() + " -fx-highlight-fill: rgba(173, 216, 230, 0.5);");
+        // Sort ranges by start position
+        highlightRanges.sort((a, b) -> Integer.compare(a[0], b[0]));
+
+        // Build style spans
+        int currentPos = 0;
+        for (int[] range : highlightRanges) {
+            int start = range[0];
+            int end = range[1];
+
+            // Add unstyled span before this range
+            if (start > currentPos) {
+                spansBuilder.add(Collections.emptyList(), start - currentPos);
+            }
+
+            // Add highlighted span
+            spansBuilder.add(Collections.singleton("column-selection"), end - start);
+            currentPos = end;
+        }
+
+        // Add remaining unstyled text
+        if (currentPos < text.length()) {
+            spansBuilder.add(Collections.emptyList(), text.length() - currentPos);
+        }
+
+        // Apply the style spans
+        if (!highlightRanges.isEmpty()) {
+            setStyleSpans(0, spansBuilder.create());
+        }
     }
 
     private void insertTextInColumnSelection(String text) {
@@ -413,6 +456,10 @@ public class CodeEditor extends CodeArea {
         columnStartCol = -1;
         columnEndLine = -1;
         columnEndCol = -1;
+
+        // Clear all style spans
+        clearStyle(0, getLength());
+
         System.out.println("Exited column selection mode");
     }
 
