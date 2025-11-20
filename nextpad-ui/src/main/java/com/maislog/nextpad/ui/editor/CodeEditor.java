@@ -391,12 +391,15 @@ public class CodeEditor extends CodeArea {
         // Clear any existing styles first
         clearStyle(0, getLength());
 
-        // Apply highlighting to each range
+        // Apply highlighting to each range CHARACTER BY CHARACTER to avoid overlap issues
         for (int[] range : highlightRanges) {
             int start = range[0];
             int end = range[1];
-            // Use inline CSS style for highlighting (needs to be a Collection)
-            setStyle(start, end, Collections.singleton("-fx-fill: #000000; -fx-font-weight: bold; -rtfx-background-color: rgba(173, 216, 230, 0.5);"));
+            System.out.println("    Applying style from " + start + " to " + end);
+            // Apply style to each character individually
+            for (int i = start; i < end; i++) {
+                setStyle(i, i + 1, Collections.singleton("-fx-fill: #000000; -fx-font-weight: bold; -rtfx-background-color: rgba(173, 216, 230, 0.5);"));
+            }
         }
     }
 
