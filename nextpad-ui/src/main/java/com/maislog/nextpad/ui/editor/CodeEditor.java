@@ -143,13 +143,11 @@ public class CodeEditor extends CodeArea {
             }
         });
 
-        // Exit column selection mode when Alt or Shift is released
-        addEventFilter(KeyEvent.KEY_RELEASED, event -> {
-            if (columnSelectionMode) {
-                if (event.getCode() == KeyCode.ALT || event.getCode() == KeyCode.SHIFT) {
-                    exitColumnSelectionMode();
-                    event.consume();
-                }
+        // Cancel column selection when clicking elsewhere (not while dragging with Alt+Shift)
+        addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
+            if (columnSelectionMode && !(event.isAltDown() && event.isShiftDown())) {
+                // User clicked without Alt+Shift, cancel the selection
+                exitColumnSelectionMode();
             }
         });
 
