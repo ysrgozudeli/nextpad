@@ -359,6 +359,8 @@ public class CodeEditor extends CodeArea {
         int minCol = Math.min(columnStartCol, columnEndCol);
         int maxCol = Math.max(columnStartCol, columnEndCol);
 
+        System.out.println("Highlighting: lines " + minLine + "-" + maxLine + ", cols " + minCol + "-" + maxCol);
+
         // Build style spans for the entire text
         StyleSpansBuilder<Collection<String>> spansBuilder = new StyleSpansBuilder<>();
         String text = getText();
@@ -372,9 +374,12 @@ public class CodeEditor extends CodeArea {
             int startCol = Math.min(minCol - 1, lineText.length());
             int endCol = Math.min(maxCol, lineText.length());
 
+            System.out.println("  Line " + line + ": lineStart=" + lineStart + ", lineText='" + lineText + "', startCol=" + startCol + ", endCol=" + endCol);
+
             if (startCol < lineText.length() && startCol < endCol) {
                 int rangeStart = lineStart + startCol;
                 int rangeEnd = lineStart + endCol;
+                System.out.println("    Adding range: [" + rangeStart + ", " + rangeEnd + "]");
                 highlightRanges.add(new int[]{rangeStart, rangeEnd});
             }
         }
@@ -382,30 +387,16 @@ public class CodeEditor extends CodeArea {
         // Sort ranges by start position
         highlightRanges.sort((a, b) -> Integer.compare(a[0], b[0]));
 
-        // Build style spans
-        int currentPos = 0;
+        // Use direct setStyle for each range instead of StyleSpans
+        // Clear any existing styles first
+        clearStyle(0, getLength());
+
+        // Apply highlighting to each range
         for (int[] range : highlightRanges) {
             int start = range[0];
             int end = range[1];
-
-            // Add unstyled span before this range
-            if (start > currentPos) {
-                spansBuilder.add(Collections.emptyList(), start - currentPos);
-            }
-
-            // Add highlighted span
-            spansBuilder.add(Collections.singleton("column-selection"), end - start);
-            currentPos = end;
-        }
-
-        // Add remaining unstyled text
-        if (currentPos < text.length()) {
-            spansBuilder.add(Collections.emptyList(), text.length() - currentPos);
-        }
-
-        // Apply the style spans
-        if (!highlightRanges.isEmpty()) {
-            setStyleSpans(0, spansBuilder.create());
+            // Use inline CSS style for highlighting (needs to be a Collection)
+            setStyle(start, end, Collections.singleton("-fx-fill: #000000; -fx-font-weight: bold; -rtfx-background-color: rgba(173, 216, 230, 0.5);"));
         }
     }
 
