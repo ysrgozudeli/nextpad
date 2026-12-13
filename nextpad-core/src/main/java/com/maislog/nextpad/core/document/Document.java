@@ -15,6 +15,7 @@ public class Document {
     private LineEnding lineEnding;
     private boolean modified;
     private Language language;
+    private String displayName;
 
     public Document() {
         this("", null);
@@ -49,7 +50,17 @@ public class Document {
     }
 
     public String getFileName() {
-        return filePath != null ? filePath.getFileName().toString() : "Untitled";
+        if (filePath != null) {
+            return filePath.getFileName().toString();
+        }
+        return displayName != null ? displayName : "Untitled";
+    }
+
+    /**
+     * Sets the name shown for a document that has no file yet (e.g. "JWT decoded").
+     */
+    public void setDisplayName(String displayName) {
+        this.displayName = displayName;
     }
 
     public Charset getEncoding() {

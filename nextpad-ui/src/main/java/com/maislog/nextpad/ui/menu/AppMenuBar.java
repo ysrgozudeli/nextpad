@@ -19,6 +19,7 @@ public class AppMenuBar extends MenuBar {
         // File Menu
         Menu fileMenu = new Menu("File");
         MenuItem newItem = createMenuItem("New", "Ctrl+N");
+        MenuItem newDrawingItem = createMenuItem("New Drawing", "Ctrl+Shift+N");
         MenuItem openItem = createMenuItem("Open", "Ctrl+O");
         MenuItem saveItem = createMenuItem("Save", "Ctrl+S");
         MenuItem saveAsItem = createMenuItem("Save As", "Ctrl+Shift+S");
@@ -26,7 +27,7 @@ public class AppMenuBar extends MenuBar {
         MenuItem exitItem = createMenuItem("Exit", "Alt+F4");
 
         fileMenu.getItems().addAll(
-                newItem, openItem,
+                newItem, newDrawingItem, openItem,
                 new SeparatorMenuItem(),
                 saveItem, saveAsItem,
                 new SeparatorMenuItem(),
@@ -69,9 +70,15 @@ public class AppMenuBar extends MenuBar {
 
         // Tools Menu
         Menu toolsMenu = new Menu("Tools");
+        MenuItem drawingItem = createMenuItem("Drawing", null); // same as File > New Drawing
+        MenuItem decodeJwtItem = createMenuItem("Decode JWT", "Ctrl+Shift+J");
         MenuItem settingsItem = createMenuItem("Settings", "Ctrl+,");
 
-        toolsMenu.getItems().add(settingsItem);
+        MenuItem explainCronItem = createMenuItem("Explain Cron", "Ctrl+Shift+E");
+        MenuItem mermaidPreviewItem = createMenuItem("Mermaid Preview", "Ctrl+Shift+M");
+
+        toolsMenu.getItems().addAll(drawingItem, new SeparatorMenuItem(), decodeJwtItem, explainCronItem, mermaidPreviewItem,
+                new SeparatorMenuItem(), settingsItem);
 
         // Help Menu
         Menu helpMenu = new Menu("Help");

@@ -1,7 +1,10 @@
 package com.maislog.nextpad;
 
 import com.maislog.nextpad.core.document.Document;
+import com.maislog.nextpad.core.drawing.DrawingData;
 import com.maislog.nextpad.core.tab.TabManager;
+import com.maislog.nextpad.core.tools.CronExplainer;
+import com.maislog.nextpad.core.tools.JwtDecoder;
 import com.maislog.nextpad.plugin.loader.PluginLoader;
 import com.maislog.nextpad.ui.editor.CodeEditor;
 import com.maislog.nextpad.ui.menu.AppMenuBar;
@@ -22,6 +25,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 
 /**
  * Main NextPad application.
@@ -101,6 +105,7 @@ public class NextPadApplication extends Application {
     private void setupMenuActions() {
         // File menu
         menuBar.getMenuItem("File", "New").setOnAction(e -> createNewDocument());
+        menuBar.getMenuItem("File", "New Drawing").setOnAction(e -> createNewDrawing());
         menuBar.getMenuItem("File", "Open").setOnAction(e -> openFile());
         menuBar.getMenuItem("File", "Save").setOnAction(e -> saveFile());
         menuBar.getMenuItem("File", "Save As").setOnAction(e -> saveFileAs());
@@ -115,6 +120,12 @@ public class NextPadApplication extends Application {
         menuBar.getMenuItem("View", "Zoom Out").setOnAction(e -> zoomOut());
         menuBar.getMenuItem("View", "Reset Zoom").setOnAction(e -> resetZoom());
 
+        // Tools menu
+        menuBar.getMenuItem("Tools", "Drawing").setOnAction(e -> createNewDrawing());
+        menuBar.getMenuItem("Tools", "Decode JWT").setOnAction(e -> decodeJwt());
+        menuBar.getMenuItem("Tools", "Explain Cron").setOnAction(e -> explainCron());
+        menuBar.getMenuItem("Tools", "Mermaid Preview").setOnAction(e -> toggleMermaidPreview());
+
         // Help menu
         menuBar.getMenuItem("Help", "About").setOnAction(e -> showAbout());
     }
@@ -125,6 +136,10 @@ public class NextPadApplication extends Application {
         toolBar.getOpenButton().setOnAction(e -> openFile());
         toolBar.getSaveButton().setOnAction(e -> saveFile());
         toolBar.getSaveAllButton().setOnAction(e -> saveAllFiles());
+        toolBar.getNewDrawingButton().setOnAction(e -> createNewDrawing());
+        toolBar.getMermaidButton().setOnAction(e -> toggleMermaidPreview());
+        toolBar.getJwtButton().setOnAction(e -> decodeJwt());
+        toolBar.getCronButton().setOnAction(e -> explainCron());
     }
 
     private void createNewDocument() {
@@ -137,6 +152,23 @@ public class NextPadApplication extends Application {
         }
     }
 
+    private void toggleMermaidPreview() {
+        if (tabPane.getActiveEditor() == null) {
+            showError("Open a text tab containing a Mermaid diagram first.");
+        } else {
+            tabPane.toggleMermaidPreview();
+        }
+    }
+
+    private int drawingCounter = 0;
+
+    private void createNewDrawing() {
+        Document doc = new Document(DrawingData.toJson(java.util.List.of()), null);
+        doc.setDisplayName("Drawing " + (++drawingCounter));
+        tabManager.addDocument(doc);
+        tabPane.createDrawingTab(doc);
+    }
+
     private void openFile() {
         FileChooser fileChooser = new FileChooser();
         fileChooser.setTitle("Open File");
@@ -144,6 +176,7 @@ public class NextPadApplication extends Application {
         // Add file type filters
         fileChooser.getExtensionFilters().addAll(
             new FileChooser.ExtensionFilter("All Files", "*.*"),
+            new FileChooser.ExtensionFilter("NextPad Drawings", "*." + DrawingData.FILE_EXTENSION),
             new FileChooser.ExtensionFilter("Text Files", "*.txt"),
             new FileChooser.ExtensionFilter("Java Files", "*.java"),
             new FileChooser.ExtensionFilter("JavaScript Files", "*.js"),
@@ -164,6 +197,18 @@ public class NextPadApplication extends Application {
                 Document doc = new Document(content, file.toPath());
                 doc.setModified(false);
 
+                if (DrawingData.isDrawingFile(file.getName())) {
+                    try {
+                        DrawingData.fromJson(content); // validate before opening a tab
+                    } catch (IllegalArgumentException ex) {
+                        showError(ex.getMessage());
+                        return;
+                    }
+                    tabManager.addDocument(doc);
+                    tabPane.createDrawingTab(doc);
+                    return;
+                }
+
                 // Auto-detect language
                 doc.setLanguage(com.maislog.nextpad.core.document.Language.detectFromExtension(file.getName()));
 
@@ -182,12 +227,11 @@ public class NextPadApplication extends Application {
     }
 
     private void saveFile() {
-        CodeEditor activeEditor = tabPane.getActiveEditor();
-        if (activeEditor == null) {
+        Document doc = tabPane.getActiveDocument();
+        if (doc == null) {
             return;
         }
 
-        Document doc = activeEditor.getDocumentModel();
         if (doc.getFilePath() == null) {
             saveFileAs();
         } else {
@@ -203,13 +247,19 @@ public class NextPadApplication extends Application {
     }
 
     private void saveFileAs() {
-        CodeEditor activeEditor = tabPane.getActiveEditor();
-        if (activeEditor == null) {
+        Document doc = tabPane.getActiveDocument();
+        if (doc == null) {
             return;
         }
+        boolean drawing = tabPane.isDrawingTab(tabPane.getSelectionModel().getSelectedItem());
 
         FileChooser fileChooser = new FileChooser();
         fileChooser.setTitle("Save As");
+        if (drawing) {
+            fileChooser.getExtensionFilters().add(
+                new FileChooser.ExtensionFilter("NextPad Drawing", "*." + DrawingData.FILE_EXTENSION));
+            fileChooser.setInitialFileName(doc.getFileName() + "." + DrawingData.FILE_EXTENSION);
+        }
 
         // Add file type filters
         fileChooser.getExtensionFilters().addAll(
@@ -227,10 +277,12 @@ public class NextPadApplication extends Application {
         );
 
         File file = fileChooser.showSaveDialog(primaryStage);
+        if (file != null && drawing && !DrawingData.isDrawingFile(file.getName())) {
+            file = new File(file.getParentFile(), file.getName() + "." + DrawingData.FILE_EXTENSION);
+        }
 
         if (file != null) {
             try {
-                Document doc = activeEditor.getDocumentModel();
                 Files.writeString(file.toPath(), doc.getContent(), doc.getEncoding());
                 doc.setFilePath(file.toPath());
                 doc.setModified(false);
@@ -248,9 +300,8 @@ public class NextPadApplication extends Application {
 
         // Iterate through all tabs and save modified documents
         for (var tab : tabPane.getTabs()) {
-            CodeEditor editor = tabPane.getEditor(tab);
-            if (editor != null) {
-                Document doc = editor.getDocumentModel();
+            Document doc = tabPane.getDocument(tab);
+            if (doc != null) {
                 if (doc.isModified()) {
                     if (doc.getFilePath() == null) {
                         // Skip unsaved new files
@@ -269,15 +320,7 @@ public class NextPadApplication extends Application {
         }
 
         // Update all tab titles
-        for (var tab : tabPane.getTabs()) {
-            if (tab.getUserData() instanceof Document doc) {
-                String title = doc.getFileName();
-                if (doc.isModified()) {
-                    title = "● " + title;
-                }
-                tab.setText(title);
-            }
-        }
+        tabPane.refreshAllTabTitles();
 
         if (savedCount > 0) {
             showNotification("Saved " + savedCount + " file(s)");
@@ -298,6 +341,67 @@ public class NextPadApplication extends Application {
             // TODO: Show confirmation dialog
         }
         primaryStage.close();
+    }
+
+    /**
+     * Tools > Decode JWT: decodes the selected token (or the one under the cursor)
+     * and shows the result in a new tab.
+     */
+    private void decodeJwt() {
+        CodeEditor editor = tabPane.getActiveEditor();
+        if (editor == null) {
+            showError("Open a tab containing a JWT first.");
+            return;
+        }
+        String selected = editor.getSelectedText();
+        Optional<String> token = selected.isBlank()
+                ? JwtDecoder.findToken(editor.getText(), editor.getCaretPosition())
+                : Optional.of(JwtDecoder.findToken(selected, -1).orElse(selected));
+        if (token.isEmpty()) {
+            showError("No JWT found. Select a token or put the cursor on one.");
+            return;
+        }
+        try {
+            openGeneratedDocument("JWT decoded", new JwtDecoder().decode(token.get()));
+        } catch (IllegalArgumentException e) {
+            showError(e.getMessage());
+        }
+    }
+
+    /**
+     * Tools > Explain Cron: explains the selected cron expression (or the line under the cursor)
+     * and lists its next runs in a new tab.
+     */
+    private void explainCron() {
+        CodeEditor editor = tabPane.getActiveEditor();
+        if (editor == null) {
+            showError("Open a tab containing a cron expression first.");
+            return;
+        }
+        String selected = editor.getSelectedText();
+        String text = selected.isBlank()
+                ? editor.getParagraph(editor.getCurrentParagraph()).getText()
+                : selected;
+        try {
+            openGeneratedDocument("Cron explained", new CronExplainer().explain(text));
+        } catch (IllegalArgumentException e) {
+            showError(e.getMessage());
+        }
+    }
+
+    /**
+     * Opens tool output in a new, unsaved tab.
+     */
+    private void openGeneratedDocument(String name, String content) {
+        Document doc = new Document(content, null);
+        doc.setDisplayName(name);
+        tabManager.addDocument(doc);
+        var tab = tabPane.createTab(doc);
+        CodeEditor editor = tabPane.getEditor(tab);
+        if (editor != null) {
+            attachStatusBarListeners(editor);
+            updateStatusBar();
+        }
     }
 
     private void showAbout() {

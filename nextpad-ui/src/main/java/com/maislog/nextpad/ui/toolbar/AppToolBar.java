@@ -10,6 +10,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Circle;
+import javafx.scene.shape.CubicCurve;
 import javafx.scene.shape.Line;
 import javafx.scene.shape.Polygon;
 import javafx.scene.shape.Rectangle;
@@ -24,6 +25,10 @@ public class AppToolBar extends ToolBar {
     private Button openButton;
     private Button saveButton;
     private Button saveAllButton;
+    private Button newDrawingButton;
+    private Button mermaidButton;
+    private Button jwtButton;
+    private Button cronButton;
 
     public AppToolBar() {
         createToolBar();
@@ -43,6 +48,12 @@ public class AppToolBar extends ToolBar {
         // Save All Files button
         saveAllButton = createIconButton(createSaveAllIcon(), "Save all modified files");
 
+        // Tools
+        newDrawingButton = createIconButton(createDrawingIcon(), "New drawing (Ctrl+Shift+N)");
+        mermaidButton = createIconButton(createMermaidIcon(), "Mermaid preview (Ctrl+Shift+M)");
+        jwtButton = createIconButton(createJwtIcon(), "Decode JWT (Ctrl+Shift+J)");
+        cronButton = createIconButton(createCronIcon(), "Explain cron expression (Ctrl+Shift+E)");
+
         // Add spacing
         HBox spacer = new HBox();
         HBox.setHgrow(spacer, Priority.ALWAYS);
@@ -53,6 +64,11 @@ public class AppToolBar extends ToolBar {
             new Separator(),
             saveButton,
             saveAllButton,
+            new Separator(),
+            newDrawingButton,
+            mermaidButton,
+            jwtButton,
+            cronButton,
             spacer
         );
     }
@@ -154,6 +170,50 @@ public class AppToolBar extends ToolBar {
         return icon;
     }
 
+    private static final Color ICON = Color.web("#333333");
+
+    private static <T extends javafx.scene.shape.Shape> T stroked(T shape) {
+        shape.setFill(Color.TRANSPARENT);
+        shape.setStroke(ICON);
+        shape.setStrokeWidth(1.5);
+        return shape;
+    }
+
+    /** A small canvas with a pencil stroke and a square: "drawing". */
+    private StackPane createDrawingIcon() {
+        Rectangle box = stroked(new Rectangle(0, 8, 9, 9));
+        Circle circle = stroked(new Circle(15, 5, 4));
+        CubicCurve squiggle = stroked(new CubicCurve(2, 19, 6, 13, 12, 23, 19, 15));
+        return new StackPane(new Group(box, circle, squiggle));
+    }
+
+    /** Three boxes connected by lines: "diagram". */
+    private StackPane createMermaidIcon() {
+        Rectangle top = stroked(new Rectangle(6, 0, 8, 6));
+        Rectangle left = stroked(new Rectangle(0, 14, 8, 6));
+        Rectangle right = stroked(new Rectangle(12, 14, 8, 6));
+        Line a = stroked(new Line(10, 6, 4, 14));
+        Line b = stroked(new Line(10, 6, 16, 14));
+        return new StackPane(new Group(top, left, right, a, b));
+    }
+
+    /** A key: "token". */
+    private StackPane createJwtIcon() {
+        Circle head = stroked(new Circle(5, 10, 4.5));
+        Line shaft = stroked(new Line(9.5, 10, 20, 10));
+        Line tooth1 = stroked(new Line(16, 10, 16, 14));
+        Line tooth2 = stroked(new Line(19, 10, 19, 13));
+        return new StackPane(new Group(head, shaft, tooth1, tooth2));
+    }
+
+    /** A clock: "schedule". */
+    private StackPane createCronIcon() {
+        Circle face = stroked(new Circle(10, 10, 9));
+        Line hour = stroked(new Line(10, 10, 10, 4.5));
+        Line minute = stroked(new Line(10, 10, 14.5, 12.5));
+        return new StackPane(new Group(face, hour, minute));
+    }
+
     private Button createIconButton(StackPane icon, String tooltipText) {
         Button button = new Button();
         button.setGraphic(icon);
@@ -196,5 +256,21 @@ public class AppToolBar extends ToolBar {
 
     public Button getSaveAllButton() {
         return saveAllButton;
+    }
+
+    public Button getNewDrawingButton() {
+        return newDrawingButton;
+    }
+
+    public Button getMermaidButton() {
+        return mermaidButton;
+    }
+
+    public Button getJwtButton() {
+        return jwtButton;
+    }
+
+    public Button getCronButton() {
+        return cronButton;
     }
 }

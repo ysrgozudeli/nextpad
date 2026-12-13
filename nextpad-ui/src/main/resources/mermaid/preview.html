@@ -1,0 +1,78 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; background: #ffffff; font-family: "Segoe UI", sans-serif; }
+  #error {
+    display: none; position: sticky; top: 0; z-index: 1;
+    background: #fdecea; color: #a1260d; border-bottom: 1px solid #f5c2c0;
+    padding: 6px 10px; font: 12px Consolas, monospace; white-space: pre-wrap;
+  }
+  #empty { color: #888888; padding: 16px; font-size: 13px; }
+  #out { padding: 16px; }
+  #out.stale { opacity: 0.45; }
+</style>
+<script src="mermaid.min.js"></script>
+</head>
+<body>
+<div id="error"></div>
+<div id="empty">Type a Mermaid diagram in the editor, e.g.<br><br><code>graph TD<br>&nbsp;&nbsp;A --&gt; B</code></div>
+<div id="out"></div>
+<script>
+  var seq = 0;
+  try {
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true });
+  } catch (e) {
+    showError('Mermaid failed to load: ' + e);
+  }
+
+  // Shows a syntax error above the last good diagram (which is dimmed), or clears it.
+  function showError(message) {
+    var box = document.getElementById('error');
+    box.textContent = message || '';
+    box.style.display = message ? 'block' : 'none';
+    document.getElementById('out').className = message ? 'stale' : '';
+  }
+
+  // JavaFX's WebKit lays out width="100%" SVGs badly, so size the SVG explicitly:
+  // its natural size, shrunk (never enlarged) to fit the pane width.
+  function fitDiagram() {
+    var svg = document.querySelector('#out svg');
+    if (!svg || !svg.viewBox || !svg.viewBox.baseVal || !svg.viewBox.baseVal.width) return;
+    var vb = svg.viewBox.baseVal;
+    var available = Math.max(50, document.documentElement.clientWidth - 32); // #out padding
+    var scale = Math.min(1, available / vb.width);
+    svg.setAttribute('width', vb.width * scale);
+    svg.setAttribute('height', vb.height * scale);
+    svg.style.maxWidth = 'none';
+  }
+  window.addEventListener('resize', fitDiagram);
+
+  // Called from Java with the editor text.
+  function render(text) {
+    var id = ++seq;
+    var empty = !text || !text.trim();
+    document.getElementById('empty').style.display = empty ? 'block' : 'none';
+    if (empty) {
+      document.getElementById('out').innerHTML = '';
+      showError('');
+      return;
+    }
+    mermaid.render('nextpad-diagram-' + id, text).then(function (result) {
+      if (id !== seq) return; // a newer render superseded this one
+      var out = document.getElementById('out');
+      out.innerHTML = result.svg;
+      fitDiagram();
+      showError('');
+    }).catch(function (e) {
+      // Mermaid can leave its temporary render element behind on errors.
+      var leftover = document.getElementById('dnextpad-diagram-' + id);
+      if (leftover) leftover.parentNode.removeChild(leftover);
+      if (id !== seq) return;
+      showError((e && e.message) ? e.message : String(e));
+    });
+  }
+</script>
+</body>
+</html>

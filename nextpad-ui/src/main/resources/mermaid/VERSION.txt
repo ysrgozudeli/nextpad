@@ -1,0 +1,1 @@
+mermaid 12.4.1 (https://github.com/mermaid-js/mermaid), MIT license - see LICENSE-mermaid.txt

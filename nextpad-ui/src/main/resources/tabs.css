@@ -1,0 +1,4 @@
+/* Tabs with unsaved changes show their title in bold. */
+.tab-pane > .tab-header-area > .headers-region > .tab.modified .tab-label {
+    -fx-font-weight: bold;
+}
