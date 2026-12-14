@@ -3,6 +3,15 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Checklists in the Tools menu**: *New Checklist* opens a tab ready for the first task, and *Toggle Checklist Item*
+  (`Ctrl+Enter`) makes the feature discoverable.
+
+### Fixed
+- Turning a line into a task with `Ctrl+Enter` now puts the cursor at the end of the line, ready to type.
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

@@ -77,13 +77,7 @@ final class TaskList {
         Matcher m = TASK.matcher(text);
 
         if (e.isShortcutDown()) {
-            // Ctrl+Enter: toggle a task, or turn a plain line into one.
-            if (m.matches()) {
-                toggle(line);
-            } else if (!text.isBlank()) {
-                String indent = text.substring(0, text.length() - text.stripLeading().length());
-                area.replaceText(line, 0, line, indent.length(), indent + "- [ ] ");
-            }
+            toggleOrCreate(line);
             e.consume();
             return;
         }
@@ -127,6 +121,22 @@ final class TaskList {
             toggle(line);
             e.consume();
         }
+    }
+
+    /**
+     * Ctrl+Enter: ticks or unticks a task line; turns any other line into a task ("- [ ] ").
+     * After converting, the caret goes to the end of the line, ready to type the task.
+     */
+    void toggleOrCreate(int line) {
+        String text = area.getParagraph(line).getText();
+        if (TASK.matcher(text).matches()) {
+            toggle(line);
+            return;
+        }
+        String indent = text.substring(0, text.length() - text.stripLeading().length());
+        area.replaceText(line, 0, line, indent.length(), indent + "- [ ] ");
+        area.moveTo(line, area.getParagraph(line).length());
+        area.requestFollowCaret();
     }
 
     /** Flips "[ ]" and "[x]" on a task line (a one-character change, one undo step). */

@@ -158,6 +158,8 @@ public class NextPadApplication extends Application {
 
         // Tools menu
         menuBar.getMenuItem("Tools", "Drawing").setOnAction(e -> createNewDrawing());
+        menuBar.getMenuItem("Tools", "New Checklist").setOnAction(e -> createNewChecklist());
+        menuBar.getMenuItem("Tools", "Toggle Checklist Item").setOnAction(e -> toggleChecklistItem());
         menuBar.getMenuItem("Tools", "Decode JWT").setOnAction(e -> decodeJwt());
         menuBar.getMenuItem("Tools", "Explain Cron").setOnAction(e -> explainCron());
         menuBar.getMenuItem("Tools", "Mermaid Preview").setOnAction(e -> toggleMermaidPreview());
@@ -281,6 +283,28 @@ public class NextPadApplication extends Application {
         if (editor != null) {
             attachStatusBarListeners(editor);
             updateStatusBar();
+        }
+    }
+
+    /** A new tab that starts as a checklist, caret on the first task. Save it as .md to keep it. */
+    private void createNewChecklist() {
+        createNewDocument();
+        CodeEditor editor = tabPane.getActiveEditor();
+        if (editor != null) {
+            editor.replaceText("- [ ] ");
+            editor.moveTo(editor.getLength());
+            editor.requestFocus();
+        }
+    }
+
+    private void toggleChecklistItem() {
+        CodeEditor editor = tabPane.getActiveEditor();
+        if (editor == null) {
+            AppDialog.info(primaryStage, "Checklists need a text tab",
+                    "Open or create a text tab, then press Ctrl+Enter on a line to turn it into a task or tick it.");
+        } else {
+            editor.toggleOrCreateTaskAtCaret();
+            editor.requestFocus();
         }
     }
 

@@ -73,6 +73,9 @@ public class AppMenuBar extends MenuBar {
         // Tools Menu
         Menu toolsMenu = new Menu("Tools");
         MenuItem drawingItem = createMenuItem("Drawing", null); // same as File > New Drawing
+        MenuItem newChecklistItem = createMenuItem("New Checklist", null);
+        // Ctrl+Enter is handled by the editor itself; shown here so people can find it.
+        MenuItem toggleTaskItem = createMenuItem("Toggle Checklist Item", "Shortcut+Enter");
         MenuItem decodeJwtItem = createMenuItem("Decode JWT", "Ctrl+Shift+J");
         MenuItem settingsItem = createMenuItem("Settings", "Ctrl+,");
 
@@ -80,7 +83,7 @@ public class AppMenuBar extends MenuBar {
         MenuItem mermaidPreviewItem = createMenuItem("Mermaid Preview", "Ctrl+Shift+M");
         MenuItem markdownPreviewItem = createMenuItem("Markdown Preview", "Ctrl+Shift+V");
 
-        toolsMenu.getItems().addAll(drawingItem, new SeparatorMenuItem(), decodeJwtItem, explainCronItem, mermaidPreviewItem, markdownPreviewItem,
+        toolsMenu.getItems().addAll(drawingItem, new SeparatorMenuItem(), newChecklistItem, toggleTaskItem, new SeparatorMenuItem(), decodeJwtItem, explainCronItem, mermaidPreviewItem, markdownPreviewItem,
                 new SeparatorMenuItem(), settingsItem);
 
         // Help Menu

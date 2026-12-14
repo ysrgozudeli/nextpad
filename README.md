@@ -31,7 +31,8 @@ Column editing, find & replace, checklists, a JWT decoder, a cron explainer and 
 - Line numbers, monospace editor, Tab inserts 4 spaces, Ctrl+scroll to zoom
 - **Column (rectangular) selection like Notepad++**: `Alt+drag`, `Alt+Shift+click/drag`, `Alt+Shift+arrows`; type, delete or paste on every line at once; works past the end of short lines
 - **Find & Replace** (`Ctrl+F`, `Ctrl+H`, `F3` / `Shift+F3`) with match case, whole word, regular expressions and a match counter; Replace All is a single undo step
-- **Checklists**: write Markdown tasks (`- [ ] task`); click the box or press `Ctrl+Enter` to tick it, `Enter` continues the list, the status bar shows progress. Files stay plain text.
+- **Checklists**: write Markdown tasks (`- [ ] task`); click the box or press `Ctrl+Enter` to tick it (or turn a plain line into a task), `Enter` continues the list, the status bar shows progress.
+  *Tools > New Checklist* starts one. Files stay plain text.
 - Asks before closing tabs or the app with unsaved changes; unsaved tabs are shown in bold
 
 ### Developer tools (Tools menu)

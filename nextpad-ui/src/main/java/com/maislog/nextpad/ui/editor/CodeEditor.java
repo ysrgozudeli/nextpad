@@ -271,6 +271,11 @@ public class CodeEditor extends CodeArea {
         return TaskList.count(getText());
     }
 
+    /** Ticks or unticks the task on the caret's line, or turns that line into a task. */
+    public void toggleOrCreateTaskAtCaret() {
+        taskList.toggleOrCreate(getCurrentParagraph());
+    }
+
     /** Toggles the task on the given line (0-based), if it is one. */
     public void toggleTask(int line) {
         taskList.toggle(line);
