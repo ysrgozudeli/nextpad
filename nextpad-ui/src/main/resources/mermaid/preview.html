@@ -49,6 +49,15 @@
   }
   window.addEventListener('resize', fitDiagram);
 
+  // Turns mermaid's raw errors into something short and helpful.
+  function friendly(message) {
+    if (/No diagram type detected/i.test(message)) {
+      return 'This text is not a Mermaid diagram.\n'
+           + 'Start with a diagram type on the first line, e.g. graph TD, sequenceDiagram, classDiagram, erDiagram, gantt or pie.';
+    }
+    return message.length > 400 ? message.substring(0, 400) + '...' : message;
+  }
+
   // Called from Java with the editor text.
   function render(text) {
     var id = ++seq;
@@ -70,7 +79,7 @@
       var leftover = document.getElementById('dnextpad-diagram-' + id);
       if (leftover) leftover.parentNode.removeChild(leftover);
       if (id !== seq) return;
-      showError((e && e.message) ? e.message : String(e));
+      showError(friendly((e && e.message) ? e.message : String(e)));
     });
   }
 </script>

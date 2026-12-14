@@ -31,6 +31,8 @@ public class CodeEditor extends CodeArea {
 
     // Notepad++-style columnar selection (Alt+drag, Alt+Shift+drag, Alt+Shift+arrows)
     private ColumnSelection columnSelection;
+    // Interactive Markdown checklists ("- [ ] task")
+    private TaskList taskList;
 
     public CodeEditor() {
         super();
@@ -86,6 +88,7 @@ public class CodeEditor extends CodeArea {
         });
 
         columnSelection = new ColumnSelection(this);
+        taskList = new TaskList(this);
 
         // Load custom CSS for column selection highlighting
         try {
@@ -261,6 +264,16 @@ public class CodeEditor extends CodeArea {
     }
 
     public record CursorPosition(int line, int column) {
+    }
+
+    /** Markdown tasks in this file: {done, total}. */
+    public int[] taskCounts() {
+        return TaskList.count(getText());
+    }
+
+    /** Toggles the task on the given line (0-based), if it is one. */
+    public void toggleTask(int line) {
+        taskList.toggle(line);
     }
 
     /** Whether a columnar (rectangular) selection is currently active. */

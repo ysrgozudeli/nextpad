@@ -6,6 +6,7 @@ import com.maislog.nextpad.core.drawing.DrawingData.Point;
 import com.maislog.nextpad.core.drawing.DrawingData.Shape;
 import com.maislog.nextpad.core.drawing.DrawingData.ShapeType;
 import com.maislog.nextpad.core.drawing.DrawingOps;
+import com.maislog.nextpad.ui.dialog.AppDialog;
 import javafx.application.Platform;
 import javafx.geometry.Bounds;
 import javafx.geometry.BoundingBox;
@@ -13,7 +14,6 @@ import javafx.geometry.VPos;
 import javafx.scene.Cursor;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
@@ -132,6 +132,7 @@ public class DrawingPane extends BorderPane {
     private boolean gestureChanged;
     private TextField textEditor;
     private Runnable onChange = () -> { };
+    private Runnable onStatusChange = () -> { };
 
     /**
      * @throws IllegalArgumentException if the document does not contain a valid drawing
@@ -170,6 +171,39 @@ public class DrawingPane extends BorderPane {
     /** Called after every change to the drawing (the document content is already updated). */
     public void setOnChange(Runnable onChange) {
         this.onChange = onChange;
+    }
+
+    /** Called whenever the status line (shape count, selection, tool) may have changed. */
+    public void setOnStatusChange(Runnable onStatusChange) {
+        this.onStatusChange = onStatusChange;
+    }
+
+    /** E.g. "Drawing · 5 shapes · 2 selected · Select". */
+    public String statusText() {
+        int count = shapes.size();
+        String text = "Drawing  ·  " + count + (count == 1 ? " shape" : " shapes");
+        if (!selection.isEmpty()) {
+            text += "  ·  " + selection.size() + " selected";
+        }
+        return text + "  ·  " + tool.label + " tool";
+    }
+
+    // Edit menu actions
+    public void copy() {
+        copySelection();
+    }
+
+    public void cut() {
+        copySelection();
+        deleteSelection();
+    }
+
+    public void pasteFromClipboard() {
+        paste();
+    }
+
+    public void selectAll() {
+        selectIds(shapes.stream().map(Shape::id).toList());
     }
 
     public void focusCanvas() {
@@ -777,6 +811,7 @@ public class DrawingPane extends BorderPane {
     // ------------------------------------------------------------------ rendering
 
     private void redraw() {
+        onStatusChange.run();
         GraphicsContext gc = canvas.getGraphicsContext2D();
         gc.setFill(Color.WHITE);
         gc.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -1103,7 +1138,7 @@ public class DrawingPane extends BorderPane {
                 selectLast();
             }
         } catch (IOException | IllegalArgumentException ex) {
-            new Alert(Alert.AlertType.ERROR, "Could not paste: " + ex.getMessage()).showAndWait();
+            AppDialog.error(window(), "Couldn't paste", ex.getMessage());
         }
     }
 
@@ -1278,7 +1313,7 @@ public class DrawingPane extends BorderPane {
         try {
             insertImageFile(file, null);
         } catch (IOException | IllegalArgumentException ex) {
-            new Alert(Alert.AlertType.ERROR, "Could not insert the image: " + ex.getMessage()).showAndWait();
+            AppDialog.error(window(), "Couldn't insert the image", ex.getMessage());
         }
     }
 
@@ -1399,7 +1434,7 @@ public class DrawingPane extends BorderPane {
                 done = true;
             }
         } catch (IOException | IllegalArgumentException ex) {
-            new Alert(Alert.AlertType.ERROR, "Could not insert the image: " + ex.getMessage()).showAndWait();
+            AppDialog.error(window(), "Couldn't insert the image", ex.getMessage());
         }
         e.setDropCompleted(done);
         e.consume();
@@ -1537,12 +1572,16 @@ public class DrawingPane extends BorderPane {
                 Math.round(c.getBlue() * 255));
     }
 
+    private javafx.stage.Window window() {
+        return getScene() == null ? null : getScene().getWindow();
+    }
+
     // ------------------------------------------------------------------ export
 
     private void exportPngWithDialog() {
         commitTextEditor();
         if (shapes.isEmpty()) {
-            new Alert(Alert.AlertType.INFORMATION, "The drawing is empty.").showAndWait();
+            AppDialog.info(window(), "Nothing to export", "Draw something first, then export it as a PNG image.");
             return;
         }
         FileChooser chooser = new FileChooser();
@@ -1560,7 +1599,7 @@ public class DrawingPane extends BorderPane {
         try {
             exportPng(file);
         } catch (IOException ex) {
-            new Alert(Alert.AlertType.ERROR, "Could not export: " + ex.getMessage()).showAndWait();
+            AppDialog.error(window(), "Couldn't export the image", ex.getMessage());
         }
         focusCanvas();
     }

@@ -27,8 +27,6 @@ public class AppToolBar extends ToolBar {
     private Button saveAllButton;
     private Button newDrawingButton;
     private Button mermaidButton;
-    private Button jwtButton;
-    private Button cronButton;
 
     public AppToolBar() {
         createToolBar();
@@ -51,8 +49,6 @@ public class AppToolBar extends ToolBar {
         // Tools
         newDrawingButton = createIconButton(createDrawingIcon(), "New drawing (Ctrl+Shift+N)");
         mermaidButton = createIconButton(createMermaidIcon(), "Mermaid preview (Ctrl+Shift+M)");
-        jwtButton = createIconButton(createJwtIcon(), "Decode JWT (Ctrl+Shift+J)");
-        cronButton = createIconButton(createCronIcon(), "Explain cron expression (Ctrl+Shift+E)");
 
         // Add spacing
         HBox spacer = new HBox();
@@ -67,151 +63,77 @@ public class AppToolBar extends ToolBar {
             new Separator(),
             newDrawingButton,
             mermaidButton,
-            jwtButton,
-            cronButton,
             spacer
         );
     }
 
-    private StackPane createNewFileIcon() {
-        StackPane icon = new StackPane();
+    // Soft, Office-like colours: dark outlines with gentle coloured fills.
+    private static final Color BLUE = Color.web("#2f6fd6");
+    private static final Color BLUE_FILL = Color.web("#dbe7fb");
 
-        // File shape
-        Rectangle file = new Rectangle(16, 20);
-        file.setFill(Color.TRANSPARENT);
-        file.setStroke(Color.web("#333333"));
-        file.setStrokeWidth(1.5);
-
-        // Plus sign
-        Line hLine = new Line(-4, 0, 4, 0);
-        hLine.setStroke(Color.web("#333333"));
-        hLine.setStrokeWidth(1.5);
-
-        Line vLine = new Line(0, -4, 0, 4);
-        vLine.setStroke(Color.web("#333333"));
-        vLine.setStrokeWidth(1.5);
-
-        Group plus = new Group(hLine, vLine);
-
-        icon.getChildren().addAll(file, plus);
-        return icon;
-    }
-
-    private StackPane createOpenFileIcon() {
-        StackPane icon = new StackPane();
-
-        // Folder shape
-        Polygon folder = new Polygon(
-            0, 6,
-            0, 20,
-            20, 20,
-            20, 6,
-            14, 6,
-            12, 3,
-            6, 3,
-            4, 6
-        );
-        folder.setFill(Color.TRANSPARENT);
-        folder.setStroke(Color.web("#333333"));
-        folder.setStrokeWidth(1.5);
-
-        icon.getChildren().add(folder);
-        icon.setTranslateY(-2);
-        return icon;
-    }
-
-    private StackPane createSaveIcon() {
-        StackPane icon = new StackPane();
-
-        // Floppy disk shape
-        Rectangle disk = new Rectangle(18, 18);
-        disk.setFill(Color.TRANSPARENT);
-        disk.setStroke(Color.web("#333333"));
-        disk.setStrokeWidth(1.5);
-
-        Rectangle notch = new Rectangle(6, 5);
-        notch.setFill(Color.TRANSPARENT);
-        notch.setStroke(Color.web("#333333"));
-        notch.setStrokeWidth(1.5);
-        notch.setTranslateY(-6.5);
-
-        Rectangle label = new Rectangle(10, 3);
-        label.setFill(Color.web("#333333"));
-        label.setTranslateY(4);
-
-        icon.getChildren().addAll(disk, notch, label);
-        return icon;
-    }
-
-    private StackPane createSaveAllIcon() {
-        StackPane icon = new StackPane();
-
-        // Two overlapping floppy disks
-        Rectangle disk1 = new Rectangle(14, 14);
-        disk1.setFill(Color.TRANSPARENT);
-        disk1.setStroke(Color.web("#333333"));
-        disk1.setStrokeWidth(1.5);
-        disk1.setTranslateX(-2);
-        disk1.setTranslateY(-2);
-
-        Rectangle disk2 = new Rectangle(14, 14);
-        disk2.setFill(Color.web("#f0f0f0"));
-        disk2.setStroke(Color.web("#333333"));
-        disk2.setStrokeWidth(1.5);
-        disk2.setTranslateX(2);
-        disk2.setTranslateY(2);
-
-        Rectangle label = new Rectangle(8, 2);
-        label.setFill(Color.web("#333333"));
-        label.setTranslateX(2);
-        label.setTranslateY(4);
-
-        icon.getChildren().addAll(disk1, disk2, label);
-        return icon;
-    }
-
-    private static final Color ICON = Color.web("#333333");
-
-    private static <T extends javafx.scene.shape.Shape> T stroked(T shape) {
-        shape.setFill(Color.TRANSPARENT);
-        shape.setStroke(ICON);
+    private static <T extends javafx.scene.shape.Shape> T paint(T shape, Color stroke, Color fill) {
+        shape.setStroke(stroke);
+        shape.setFill(fill);
         shape.setStrokeWidth(1.5);
+        shape.setStrokeLineJoin(javafx.scene.shape.StrokeLineJoin.ROUND);
+        shape.setStrokeLineCap(javafx.scene.shape.StrokeLineCap.ROUND);
         return shape;
     }
 
-    /** A small canvas with a pencil stroke and a square: "drawing". */
+    /** White page with a green plus. */
+    private StackPane createNewFileIcon() {
+        Polygon page = paint(new Polygon(0, 0, 11, 0, 16, 5, 16, 20, 0, 20), Color.web("#5f6b7a"), Color.WHITE);
+        Polygon fold = paint(new Polygon(11, 0, 11, 5, 16, 5), Color.web("#5f6b7a"), Color.web("#e6e9ee"));
+        Line h = paint(new Line(4.5, 12.5, 11.5, 12.5), Color.web("#2e9d5b"), null);
+        Line v = paint(new Line(8, 9, 8, 16), Color.web("#2e9d5b"), null);
+        h.setStrokeWidth(2);
+        v.setStrokeWidth(2);
+        return new StackPane(new Group(page, fold, h, v));
+    }
+
+    /** Amber folder. */
+    private StackPane createOpenFileIcon() {
+        Polygon back = paint(new Polygon(0, 3, 7, 3, 9, 5.5, 20, 5.5, 20, 18, 0, 18), Color.web("#b8862b"), Color.web("#f9d57e"));
+        Polygon front = paint(new Polygon(0, 18, 3, 8.5, 22, 8.5, 19.5, 18), Color.web("#b8862b"), Color.web("#fbe3a6"));
+        return new StackPane(new Group(back, front));
+    }
+
+    /** Blue floppy disk. */
+    private StackPane createSaveIcon() {
+        Polygon disk = paint(new Polygon(0, 0, 14, 0, 18, 4, 18, 18, 0, 18), BLUE, BLUE_FILL);
+        Rectangle shutter = paint(new Rectangle(4, 0, 8, 5.5), BLUE, Color.WHITE);
+        Rectangle label = paint(new Rectangle(3.5, 10.5, 11, 7.5), BLUE, Color.WHITE);
+        return new StackPane(new Group(disk, shutter, label));
+    }
+
+    /** Two blue floppy disks. */
+    private StackPane createSaveAllIcon() {
+        Polygon back = paint(new Polygon(0, 0, 11, 0, 14, 3, 14, 14, 0, 14), BLUE, Color.web("#eef3fc"));
+        Polygon front = paint(new Polygon(5, 5, 16, 5, 19, 8, 19, 19, 5, 19), BLUE, BLUE_FILL);
+        Rectangle label = paint(new Rectangle(8, 13, 8, 6), BLUE, Color.WHITE);
+        return new StackPane(new Group(back, front, label));
+    }
+
+
+    /** Blue square, yellow circle and a pink pen stroke: "drawing". */
     private StackPane createDrawingIcon() {
-        Rectangle box = stroked(new Rectangle(0, 8, 9, 9));
-        Circle circle = stroked(new Circle(15, 5, 4));
-        CubicCurve squiggle = stroked(new CubicCurve(2, 19, 6, 13, 12, 23, 19, 15));
+        Rectangle box = paint(new Rectangle(0, 7, 10, 10), BLUE, BLUE_FILL);
+        Circle circle = paint(new Circle(15, 5, 4.5), Color.web("#c8930e"), Color.web("#ffe08a"));
+        CubicCurve squiggle = paint(new CubicCurve(3, 20, 7, 14, 12, 24, 20, 15), Color.web("#e2557a"), Color.TRANSPARENT);
+        squiggle.setStrokeWidth(2);
         return new StackPane(new Group(box, circle, squiggle));
     }
 
-    /** Three boxes connected by lines: "diagram". */
+    /** Three teal boxes connected by lines: "diagram". */
     private StackPane createMermaidIcon() {
-        Rectangle top = stroked(new Rectangle(6, 0, 8, 6));
-        Rectangle left = stroked(new Rectangle(0, 14, 8, 6));
-        Rectangle right = stroked(new Rectangle(12, 14, 8, 6));
-        Line a = stroked(new Line(10, 6, 4, 14));
-        Line b = stroked(new Line(10, 6, 16, 14));
-        return new StackPane(new Group(top, left, right, a, b));
-    }
-
-    /** A key: "token". */
-    private StackPane createJwtIcon() {
-        Circle head = stroked(new Circle(5, 10, 4.5));
-        Line shaft = stroked(new Line(9.5, 10, 20, 10));
-        Line tooth1 = stroked(new Line(16, 10, 16, 14));
-        Line tooth2 = stroked(new Line(19, 10, 19, 13));
-        return new StackPane(new Group(head, shaft, tooth1, tooth2));
-    }
-
-    /** A clock: "schedule". */
-    private StackPane createCronIcon() {
-        Circle face = stroked(new Circle(10, 10, 9));
-        Line hour = stroked(new Line(10, 10, 10, 4.5));
-        Line minute = stroked(new Line(10, 10, 14.5, 12.5));
-        return new StackPane(new Group(face, hour, minute));
+        Color teal = Color.web("#1f8a70");
+        Color tealFill = Color.web("#d5f0e8");
+        Line a = paint(new Line(10, 6, 4, 14), teal, null);
+        Line b = paint(new Line(10, 6, 16, 14), teal, null);
+        Rectangle top = paint(new Rectangle(6, 0, 8, 6), teal, tealFill);
+        Rectangle left = paint(new Rectangle(0, 14, 8, 6), teal, tealFill);
+        Rectangle right = paint(new Rectangle(12, 14, 8, 6), teal, tealFill);
+        return new StackPane(new Group(a, b, top, left, right));
     }
 
     private Button createIconButton(StackPane icon, String tooltipText) {
@@ -266,11 +188,4 @@ public class AppToolBar extends ToolBar {
         return mermaidButton;
     }
 
-    public Button getJwtButton() {
-        return jwtButton;
-    }
-
-    public Button getCronButton() {
-        return cronButton;
-    }
 }

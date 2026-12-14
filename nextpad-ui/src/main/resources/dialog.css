@@ -1,0 +1,82 @@
+/* NextPad dialogs and toasts */
+
+.np-dialog-card {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 12;
+    -fx-border-color: rgba(0, 0, 0, 0.07);
+    -fx-border-radius: 12;
+}
+
+.np-dialog-title {
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #1f1f1f;
+}
+
+.np-dialog-message {
+    -fx-font-size: 13px;
+    -fx-text-fill: #5f6368;
+    -fx-line-spacing: 2px;
+}
+
+/* Buttons */
+.np-btn {
+    -fx-background-radius: 7;
+    -fx-border-radius: 7;
+    -fx-background-insets: 0;
+    -fx-padding: 7 18 7 18;
+    -fx-font-size: 13px;
+    -fx-min-width: 92px;
+    -fx-cursor: hand;
+}
+
+.np-btn:focused {
+    -fx-effect: dropshadow(gaussian, rgba(47, 111, 214, 0.45), 6, 0.35, 0, 0);
+}
+
+.np-btn-primary {
+    -fx-background-color: #2f6fd6;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.np-btn-primary:hover {
+    -fx-background-color: #2760bf;
+}
+
+.np-btn-primary:pressed {
+    -fx-background-color: #1f50a3;
+}
+
+.np-btn-secondary {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #d3d7dd;
+    -fx-text-fill: #1f1f1f;
+}
+
+.np-btn-secondary:hover {
+    -fx-background-color: #f3f4f6;
+}
+
+.np-btn-danger {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #f0c9c9;
+    -fx-text-fill: #c62828;
+}
+
+.np-btn-danger:hover {
+    -fx-background-color: #fdecea;
+}
+
+/* Toast */
+.np-toast {
+    -fx-background-color: #2b2f36;
+    -fx-background-radius: 20;
+    -fx-padding: 9 18 9 14;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.28), 16, 0, 0, 4);
+}
+
+.np-toast-text {
+    -fx-text-fill: #ffffff;
+    -fx-font-size: 13px;
+}

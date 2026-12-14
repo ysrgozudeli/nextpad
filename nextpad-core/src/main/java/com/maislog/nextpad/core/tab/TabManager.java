@@ -56,6 +56,30 @@ public class TabManager {
     }
 
     /**
+     * Makes the document list match the tabs on screen (order and membership),
+     * e.g. after the user drags tabs into a new order or closes some.
+     */
+    public void syncWith(List<Document> tabOrder) {
+        documents.clear();
+        documents.addAll(tabOrder);
+        if (activeIndex >= documents.size()) {
+            activeIndex = documents.size() - 1;
+        }
+    }
+
+    /**
+     * Closes the given document (matched by identity).
+     */
+    public boolean closeDocument(Document document) {
+        for (int i = 0; i < documents.size(); i++) {
+            if (documents.get(i) == document) {
+                return closeDocument(i);
+            }
+        }
+        return false;
+    }
+
+    /**
      * Closes all documents.
      */
     public void closeAll() {

@@ -6,7 +6,15 @@ import com.maislog.nextpad.core.tab.TabManager;
 import com.maislog.nextpad.core.tools.CronExplainer;
 import com.maislog.nextpad.core.tools.JwtDecoder;
 import com.maislog.nextpad.plugin.loader.PluginLoader;
+import com.maislog.nextpad.ui.drawing.DrawingPane;
 import com.maislog.nextpad.ui.editor.CodeEditor;
+import com.maislog.nextpad.ui.dialog.AppDialog;
+import com.maislog.nextpad.ui.dialog.Toast;
+import com.maislog.nextpad.ui.search.FindBar;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.layout.StackPane;
+import java.util.ArrayList;
 import com.maislog.nextpad.ui.menu.AppMenuBar;
 import com.maislog.nextpad.ui.statusbar.StatusBar;
 import com.maislog.nextpad.ui.tabs.EditorTabPane;
@@ -42,6 +50,8 @@ public class NextPadApplication extends Application {
     private AppToolBar toolBar;
     private Stage primaryStage;
     private PluginLoader pluginLoader;
+    private FindBar findBar;
+    private int untitledCounter = 0;
 
     public static void main(String[] args) {
         launch(args);
@@ -60,6 +70,8 @@ public class NextPadApplication extends Application {
         toolBar = new AppToolBar();
         tabPane = new EditorTabPane(tabManager);
         statusBar = new StatusBar();
+        findBar = new FindBar(() -> tabPane.getActiveEditor());
+        tabPane.setCloseGuard(this::confirmClose);
 
         // Setup menu and toolbar actions
         setupMenuActions();
@@ -69,7 +81,7 @@ public class NextPadApplication extends Application {
         BorderPane root = new BorderPane();
         VBox topContainer = new VBox(menuBar, toolBar);
         root.setTop(topContainer);
-        root.setCenter(tabPane);
+        root.setCenter(buildCenter());
         root.setBottom(statusBar);
 
         // Create scene
@@ -90,6 +102,13 @@ public class NextPadApplication extends Application {
         }
 
         primaryStage.setScene(scene);
+        // Closing the window asks about unsaved changes, like File > Exit.
+        primaryStage.setOnCloseRequest(e -> {
+            if (!confirmCloseAll()) {
+                e.consume();
+            }
+        });
+        installWindowTitleUpdates();
         primaryStage.show();
 
         // Create initial empty document
@@ -112,8 +131,19 @@ public class NextPadApplication extends Application {
         menuBar.getMenuItem("File", "Close Tab").setOnAction(e -> closeCurrentTab());
         menuBar.getMenuItem("File", "Exit").setOnAction(e -> exit());
 
-        // Edit menu actions would be connected to the editor
-        // For now, they will use default behavior
+        // Edit menu: acts on the active text editor or drawing
+        menuBar.getMenuItem("Edit", "Undo").setOnAction(e -> editAction(CodeEditor::undo, DrawingPane::undo));
+        menuBar.getMenuItem("Edit", "Redo").setOnAction(e -> editAction(CodeEditor::redo, DrawingPane::redo));
+        menuBar.getMenuItem("Edit", "Cut").setOnAction(e -> editAction(CodeEditor::cut, DrawingPane::cut));
+        menuBar.getMenuItem("Edit", "Copy").setOnAction(e -> editAction(CodeEditor::copy, DrawingPane::copy));
+        menuBar.getMenuItem("Edit", "Paste").setOnAction(e -> editAction(CodeEditor::paste, DrawingPane::pasteFromClipboard));
+        menuBar.getMenuItem("Edit", "Select All").setOnAction(e -> editAction(CodeEditor::selectAll, DrawingPane::selectAll));
+
+        // Search menu
+        menuBar.getMenuItem("Search", "Find").setOnAction(e -> findBar.open(false));
+        menuBar.getMenuItem("Search", "Replace").setOnAction(e -> findBar.open(true));
+        menuBar.getMenuItem("Search", "Find Next").setOnAction(e -> findNext(true));
+        menuBar.getMenuItem("Search", "Find Previous").setOnAction(e -> findNext(false));
 
         // View menu - Zoom controls
         menuBar.getMenuItem("View", "Zoom In").setOnAction(e -> zoomIn());
@@ -138,12 +168,105 @@ public class NextPadApplication extends Application {
         toolBar.getSaveAllButton().setOnAction(e -> saveAllFiles());
         toolBar.getNewDrawingButton().setOnAction(e -> createNewDrawing());
         toolBar.getMermaidButton().setOnAction(e -> toggleMermaidPreview());
-        toolBar.getJwtButton().setOnAction(e -> decodeJwt());
-        toolBar.getCronButton().setOnAction(e -> explainCron());
+    }
+
+    /** Tabs on top, with a find bar above them and a friendly empty state when nothing is open. */
+    private javafx.scene.Node buildCenter() {
+        Label title = new Label("No open files");
+        title.setStyle("-fx-font-size: 20px; -fx-text-fill: #777777;");
+        Button newFile = emptyStateButton("New file", "Ctrl+N", this::createNewDocument);
+        Button open = emptyStateButton("Open file...", "Ctrl+O", this::openFile);
+        Button newDrawing = emptyStateButton("New drawing", "Ctrl+Shift+N", this::createNewDrawing);
+        VBox emptyState = new VBox(14, title, newFile, open, newDrawing);
+        emptyState.setAlignment(javafx.geometry.Pos.CENTER);
+        emptyState.setStyle("-fx-background-color: #f5f5f5;");
+
+        var noTabs = javafx.beans.binding.Bindings.isEmpty(tabPane.getTabs());
+        emptyState.visibleProperty().bind(noTabs);
+        tabPane.visibleProperty().bind(noTabs.not());
+
+        StackPane stack = new StackPane(tabPane, emptyState);
+        VBox.setVgrow(stack, javafx.scene.layout.Priority.ALWAYS);
+        return new VBox(findBar, stack);
+    }
+
+    private static Button emptyStateButton(String text, String shortcut, Runnable action) {
+        Button button = new Button(text + "     " + shortcut);
+        button.setMinWidth(240);
+        button.setStyle("-fx-font-size: 13px; -fx-background-color: white; -fx-border-color: #d0d0d0;"
+                + "-fx-border-radius: 4; -fx-background-radius: 4; -fx-padding: 8 16 8 16;");
+        button.setOnAction(e -> action.run());
+        return button;
+    }
+
+    /** Runs an Edit-menu action on the active text editor, or on the active drawing. */
+    private void editAction(java.util.function.Consumer<CodeEditor> onText,
+                            java.util.function.Consumer<DrawingPane> onDrawing) {
+        CodeEditor editor = tabPane.getActiveEditor();
+        DrawingPane drawing = tabPane.getActiveDrawing();
+        if (editor != null) {
+            onText.accept(editor);
+        } else if (drawing != null) {
+            onDrawing.accept(drawing);
+        }
+    }
+
+    private void findNext(boolean forward) {
+        if (!findBar.isOpen()) {
+            findBar.open(false);
+        } else {
+            findBar.find(forward);
+        }
+    }
+
+    /** Window title: "● notes.txt — NextPad" (the dot marks unsaved changes). */
+    private void installWindowTitleUpdates() {
+        Runnable update = () -> {
+            Document doc = tabPane.getActiveDocument();
+            primaryStage.setTitle(doc == null ? APP_TITLE
+                    : (doc.isModified() ? "\u25CF " : "") + doc.getFileName() + " \u2014 " + APP_TITLE);
+        };
+        tabPane.getSelectionModel().selectedItemProperty().addListener((obs, old, now) -> update.run());
+        // A tab's title changes when it becomes modified or is saved.
+        tabPane.getTabs().addListener((javafx.collections.ListChangeListener<javafx.scene.control.Tab>) change -> {
+            while (change.next()) {
+                for (var tab : change.getAddedSubList()) {
+                    tab.textProperty().addListener((obs, old, now) -> update.run());
+                }
+            }
+            update.run();
+        });
+    }
+
+    /**
+     * Asks to save a tab with unsaved changes. Returns true if the tab may close.
+     */
+    private boolean confirmClose(javafx.scene.control.Tab tab) {
+        Document doc = tabPane.getDocument(tab);
+        if (doc == null || !doc.isModified()) {
+            return true;
+        }
+        tabPane.getSelectionModel().select(tab); // show what is being asked about
+        return switch (AppDialog.confirmSave(primaryStage, doc.getFileName())) {
+            case SAVE -> saveTab(tab);
+            case DONT_SAVE -> true;
+            case CANCEL -> false;
+        };
+    }
+
+    /** Asks about every unsaved tab before quitting. Returns false if the user cancelled. */
+    private boolean confirmCloseAll() {
+        for (var tab : new ArrayList<>(tabPane.getTabs())) {
+            if (!confirmClose(tab)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void createNewDocument() {
         Document doc = tabManager.createNewDocument();
+        doc.setDisplayName("Untitled " + (++untitledCounter));
         var tab = tabPane.createTab(doc);
         CodeEditor editor = tabPane.getEditor(tab);
         if (editor != null) {
@@ -154,7 +277,8 @@ public class NextPadApplication extends Application {
 
     private void toggleMermaidPreview() {
         if (tabPane.getActiveEditor() == null) {
-            showError("Open a text tab containing a Mermaid diagram first.");
+            AppDialog.info(primaryStage, "Mermaid preview needs a text tab",
+                    "Open or create a text tab with a Mermaid diagram, then press Ctrl+Shift+M.");
         } else {
             tabPane.toggleMermaidPreview();
         }
@@ -201,7 +325,7 @@ public class NextPadApplication extends Application {
                     try {
                         DrawingData.fromJson(content); // validate before opening a tab
                     } catch (IllegalArgumentException ex) {
-                        showError(ex.getMessage());
+                        AppDialog.error(primaryStage, "Can't open this drawing", ex.getMessage());
                         return;
                     }
                     tabManager.addDocument(doc);
@@ -221,37 +345,47 @@ public class NextPadApplication extends Application {
                 }
 
             } catch (IOException e) {
-                showError("Failed to open file: " + e.getMessage());
+                AppDialog.error(primaryStage, "Couldn't open the file", e.getMessage());
             }
         }
     }
 
     private void saveFile() {
-        Document doc = tabPane.getActiveDocument();
-        if (doc == null) {
-            return;
-        }
-
-        if (doc.getFilePath() == null) {
-            saveFileAs();
-        } else {
-            try {
-                Files.writeString(doc.getFilePath(), doc.getContent(), doc.getEncoding());
-                doc.setModified(false);
-                tabPane.updateActiveTabTitle();
-                showNotification("File saved: " + doc.getFileName());
-            } catch (IOException e) {
-                showError("Failed to save file: " + e.getMessage());
-            }
-        }
+        saveTab(tabPane.getSelectionModel().getSelectedItem());
     }
 
     private void saveFileAs() {
-        Document doc = tabPane.getActiveDocument();
+        saveTabAs(tabPane.getSelectionModel().getSelectedItem());
+    }
+
+    /** Saves a tab (asking for a file name if it has none). Returns true if it was saved. */
+    private boolean saveTab(javafx.scene.control.Tab tab) {
+        Document doc = tabPane.getDocument(tab);
         if (doc == null) {
-            return;
+            return false;
         }
-        boolean drawing = tabPane.isDrawingTab(tabPane.getSelectionModel().getSelectedItem());
+        if (doc.getFilePath() == null) {
+            return saveTabAs(tab);
+        }
+        try {
+            Files.writeString(doc.getFilePath(), doc.getContent(), doc.getEncoding());
+            doc.setModified(false);
+            tabPane.refreshAllTabTitles();
+            showNotification("File saved: " + doc.getFileName());
+            return true;
+        } catch (IOException e) {
+            AppDialog.error(primaryStage, "Couldn't save the file", e.getMessage());
+            return false;
+        }
+    }
+
+    /** Asks for a file name and saves the tab there. Returns true if it was saved. */
+    private boolean saveTabAs(javafx.scene.control.Tab tab) {
+        Document doc = tabPane.getDocument(tab);
+        if (doc == null) {
+            return false;
+        }
+        boolean drawing = tabPane.isDrawingTab(tab);
 
         FileChooser fileChooser = new FileChooser();
         fileChooser.setTitle("Save As");
@@ -281,16 +415,19 @@ public class NextPadApplication extends Application {
             file = new File(file.getParentFile(), file.getName() + "." + DrawingData.FILE_EXTENSION);
         }
 
-        if (file != null) {
-            try {
-                Files.writeString(file.toPath(), doc.getContent(), doc.getEncoding());
-                doc.setFilePath(file.toPath());
-                doc.setModified(false);
-                tabPane.updateActiveTabTitle();
-                showNotification("File saved: " + doc.getFileName());
-            } catch (IOException e) {
-                showError("Failed to save file: " + e.getMessage());
-            }
+        if (file == null) {
+            return false;
+        }
+        try {
+            Files.writeString(file.toPath(), doc.getContent(), doc.getEncoding());
+            doc.setFilePath(file.toPath());
+            doc.setModified(false);
+            tabPane.refreshAllTabTitles();
+            showNotification("File saved: " + doc.getFileName());
+            return true;
+        } catch (IOException e) {
+            AppDialog.error(primaryStage, "Couldn't save the file", e.getMessage());
+            return false;
         }
     }
 
@@ -312,7 +449,7 @@ public class NextPadApplication extends Application {
                         doc.setModified(false);
                         savedCount++;
                     } catch (IOException e) {
-                        showError("Failed to save " + doc.getFileName() + ": " + e.getMessage());
+                        AppDialog.error(primaryStage, "Couldn't save \u201C" + doc.getFileName() + "\u201D", e.getMessage());
                         errorCount++;
                     }
                 }
@@ -330,17 +467,13 @@ public class NextPadApplication extends Application {
     }
 
     private void closeCurrentTab() {
-        int selectedIndex = tabPane.getSelectionModel().getSelectedIndex();
-        if (selectedIndex >= 0) {
-            tabPane.getTabs().remove(selectedIndex);
-        }
+        tabPane.closeTab(tabPane.getSelectionModel().getSelectedItem());
     }
 
     private void exit() {
-        if (tabManager.hasModifiedDocuments()) {
-            // TODO: Show confirmation dialog
+        if (confirmCloseAll()) {
+            primaryStage.close();
         }
-        primaryStage.close();
     }
 
     /**
@@ -350,7 +483,7 @@ public class NextPadApplication extends Application {
     private void decodeJwt() {
         CodeEditor editor = tabPane.getActiveEditor();
         if (editor == null) {
-            showError("Open a tab containing a JWT first.");
+            AppDialog.info(primaryStage, "No text tab open", "Open a tab containing a JWT, then press Ctrl+Shift+J.");
             return;
         }
         String selected = editor.getSelectedText();
@@ -358,13 +491,13 @@ public class NextPadApplication extends Application {
                 ? JwtDecoder.findToken(editor.getText(), editor.getCaretPosition())
                 : Optional.of(JwtDecoder.findToken(selected, -1).orElse(selected));
         if (token.isEmpty()) {
-            showError("No JWT found. Select a token or put the cursor on one.");
+            AppDialog.info(primaryStage, "No JWT found", "Select a token, or put the cursor on one, then press Ctrl+Shift+J.");
             return;
         }
         try {
             openGeneratedDocument("JWT decoded", new JwtDecoder().decode(token.get()));
         } catch (IllegalArgumentException e) {
-            showError(e.getMessage());
+            AppDialog.error(primaryStage, "This isn't a valid JWT", e.getMessage());
         }
     }
 
@@ -375,7 +508,7 @@ public class NextPadApplication extends Application {
     private void explainCron() {
         CodeEditor editor = tabPane.getActiveEditor();
         if (editor == null) {
-            showError("Open a tab containing a cron expression first.");
+            AppDialog.info(primaryStage, "No text tab open", "Open a tab containing a cron expression, then press Ctrl+Shift+E.");
             return;
         }
         String selected = editor.getSelectedText();
@@ -385,7 +518,7 @@ public class NextPadApplication extends Application {
         try {
             openGeneratedDocument("Cron explained", new CronExplainer().explain(text));
         } catch (IllegalArgumentException e) {
-            showError(e.getMessage());
+            AppDialog.error(primaryStage, "This isn't a valid cron expression", e.getMessage());
         }
     }
 
@@ -405,30 +538,25 @@ public class NextPadApplication extends Application {
     }
 
     private void showAbout() {
-        javafx.scene.control.Alert alert = new javafx.scene.control.Alert(
-                javafx.scene.control.Alert.AlertType.INFORMATION
-        );
-        alert.setTitle("About NextPad");
-        alert.setHeaderText("NextPad v1.0");
-        alert.setContentText("A lightweight, cross-platform text editor built with Java 21 and JavaFX.\n\n" +
-                "© 2024 Y.G.");
-        alert.showAndWait();
+        javafx.scene.Node icon;
+        InputStream iconStream = getClass().getResourceAsStream("/nextpad_icon.png");
+        if (iconStream != null) {
+            javafx.scene.image.ImageView view = new javafx.scene.image.ImageView(new Image(iconStream));
+            view.setFitWidth(56);
+            view.setFitHeight(56);
+            view.setPreserveRatio(true);
+            view.setSmooth(true);
+            icon = view;
+        } else {
+            icon = null;
+        }
+        AppDialog.message(primaryStage, icon, "NextPad 0.1.0",
+                "A lightweight, cross-platform text editor for developers, built with Java 21 and JavaFX.\n\nOpen source under the Apache License 2.0.");
     }
 
-    private void showError(String message) {
-        javafx.scene.control.Alert alert = new javafx.scene.control.Alert(
-                javafx.scene.control.Alert.AlertType.ERROR
-        );
-        alert.setTitle("Error");
-        alert.setHeaderText(null);
-        alert.setContentText(message);
-        alert.showAndWait();
-    }
-
+    /** Confirmations that should not interrupt (e.g. "File saved") appear as a short toast. */
     private void showNotification(String message) {
-        // For now, just print to console
-        // TODO: Implement a proper notification system
-        System.out.println("[INFO] " + message);
+        Toast.success(primaryStage, message);
     }
 
     private void loadPlugins() {
@@ -443,27 +571,48 @@ public class NextPadApplication extends Application {
     private void setupStatusBarUpdates() {
         // Update status bar when editor tab changes
         tabPane.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> {
+            if (newTab == null) {
+                statusBar.showDrawingStatus(""); // nothing open: empty status bar
+            }
             if (newTab != null) {
                 CodeEditor editor = tabPane.getActiveEditor();
+                DrawingPane drawing = tabPane.getActiveDrawing();
                 if (editor != null) {
+                    statusBar.showTextStatus();
                     attachStatusBarListeners(editor);
                     updateStatusBar();
+                } else if (drawing != null) {
+                    // Drawings show a summary (shapes, selection, tool) instead of text-file fields.
+                    drawing.setOnStatusChange(() -> {
+                        if (tabPane.getActiveDrawing() == drawing) {
+                            statusBar.showDrawingStatus(drawing.statusText());
+                        }
+                    });
+                    statusBar.showDrawingStatus(drawing.statusText());
                 }
             }
         });
     }
 
-    private void attachStatusBarListeners(CodeEditor editor) {
-        // Remove any existing listeners by using a single listener per editor instance
-        editor.caretPositionProperty().addListener((obs, oldPos, newPos) -> {
-            var position = editor.getCursorPosition();
-            statusBar.updatePosition(position.line(), position.column());
-        });
+    private final java.util.Set<CodeEditor> statusBarEditors =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
 
-        // Update file size when text changes
+    /** Keeps the status bar in sync with an editor; attached once, only reports while it is active. */
+    private void attachStatusBarListeners(CodeEditor editor) {
+        if (!statusBarEditors.add(editor)) {
+            return; // already attached
+        }
+        editor.caretPositionProperty().addListener((obs, oldPos, newPos) -> {
+            if (tabPane.getActiveEditor() == editor) {
+                var position = editor.getCursorPosition();
+                statusBar.updatePosition(position.line(), position.column());
+            }
+        });
         editor.textProperty().addListener((obs, oldText, newText) -> {
-            if (editor.getDocumentModel() != null) {
+            if (tabPane.getActiveEditor() == editor && editor.getDocumentModel() != null) {
                 statusBar.updateFileSize(editor.getDocumentModel().getSize());
+                int[] tasks = editor.taskCounts();
+                statusBar.updateTasks(tasks[0], tasks[1]);
             }
         });
     }
@@ -482,6 +631,8 @@ public class NextPadApplication extends Application {
             statusBar.updateLineEnding(doc.getLineEnding().getDisplayName());
             statusBar.updateLanguage(doc.getLanguage().getDisplayName());
             statusBar.updateFileSize(doc.getSize());
+            int[] tasks = activeEditor.taskCounts();
+            statusBar.updateTasks(tasks[0], tasks[1]);
         }
     }
 

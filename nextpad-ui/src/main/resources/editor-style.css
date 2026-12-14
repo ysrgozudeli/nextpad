@@ -16,3 +16,19 @@
 .styled-text-area .left-bar {
     -fx-background-color: #ebe8e0;
 }
+
+/* Markdown checklists: "- [ ] open", "- [x] done" */
+.task-box {
+    -fx-fill: #2f6fd6;
+    -fx-font-weight: bold;
+}
+
+.task-box-done {
+    -fx-fill: #2e7d32;
+    -fx-font-weight: bold;
+}
+
+.task-done {
+    -fx-fill: #9a9a9a;
+    -fx-strikethrough: true;
+}

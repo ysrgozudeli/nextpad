@@ -11,6 +11,7 @@ import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -22,18 +23,55 @@ public class EditorTabPane extends TabPane {
     private final Map<Tab, CodeEditor> editorMap;
     private final Map<Tab, Runnable> previewDisposers = new HashMap<>();
     private final Map<Tab, DrawingPane> drawingMap = new HashMap<>();
+    /** Decides whether a tab may close (e.g. asks to save unsaved changes). */
+    private java.util.function.Predicate<Tab> closeGuard = tab -> true;
 
     public EditorTabPane(TabManager tabManager) {
         this.tabManager = tabManager;
         this.editorMap = new HashMap<>();
 
         setTabClosingPolicy(TabClosingPolicy.ALL_TABS);
+        setTabDragPolicy(TabDragPolicy.REORDER); // drag tabs to change their order
         getStylesheets().add(getClass().getResource("/tabs.css").toExternalForm());
 
         // Listen to tab selection changes
         getSelectionModel().selectedIndexProperty().addListener((obs, oldIndex, newIndex) -> {
             if (newIndex != null && newIndex.intValue() >= 0) {
                 tabManager.setActiveIndex(newIndex.intValue());
+            }
+        });
+
+        // However a tab disappears (close button, Ctrl+W, close all), release what belongs to it.
+        // Deferred: dragging a tab to a new position removes and re-adds it, which is not a close.
+        getTabs().addListener((javafx.collections.ListChangeListener<Tab>) change -> {
+            List<Tab> removed = new java.util.ArrayList<>();
+            while (change.next()) {
+                removed.addAll(change.getRemoved());
+            }
+            javafx.application.Platform.runLater(() -> {
+                for (Tab tab : removed) {
+                    if (!getTabs().contains(tab)) {
+                        releaseTab(tab);
+                    }
+                }
+                syncDocumentOrder();
+            });
+        });
+
+        // Middle-click on a tab closes it. Handled here because tab headers are rebuilt when reordered.
+        addEventFilter(javafx.scene.input.MouseEvent.MOUSE_CLICKED, e -> {
+            if (e.getButton() != javafx.scene.input.MouseButton.MIDDLE || !(e.getTarget() instanceof javafx.scene.Node node)) {
+                return;
+            }
+            while (node != null && !node.getStyleClass().contains("tab")) {
+                node = node.getParent();
+            }
+            if (node != null && node.getParent() != null) {
+                int index = node.getParent().getChildrenUnmodifiable().indexOf(node); // headers are in tab order
+                if (index >= 0 && index < getTabs().size()) {
+                    closeTab(getTabs().get(index));
+                    e.consume();
+                }
             }
         });
 
@@ -99,20 +137,98 @@ public class EditorTabPane extends TabPane {
     }
 
     private void installCloseHandler(Tab tab, Document document) {
+        // The tab's close button asks the guard first (unsaved changes); cleanup happens in releaseTab.
         tab.setOnCloseRequest(event -> {
-            if (document.isModified()) {
-                // TODO: Show confirmation dialog
-                // For now, just allow close
+            if (!closeGuard.test(tab)) {
+                event.consume();
             }
-            int index = getTabs().indexOf(tab);
-            tabManager.closeDocument(index);
-            Runnable disposePreview = previewDisposers.remove(tab);
-            if (disposePreview != null) {
-                disposePreview.run();
-            }
-            editorMap.remove(tab);
-            drawingMap.remove(tab);
         });
+
+        // Right-click menu on the tab, like Notepad++ / VS Code.
+        javafx.scene.control.MenuItem close = new javafx.scene.control.MenuItem("Close");
+        close.setOnAction(e -> closeTab(tab));
+        javafx.scene.control.MenuItem closeOthers = new javafx.scene.control.MenuItem("Close Others");
+        closeOthers.setOnAction(e -> closeTabs(getTabs().stream().filter(t -> t != tab).toList()));
+        javafx.scene.control.MenuItem closeRight = new javafx.scene.control.MenuItem("Close Tabs to the Right");
+        closeRight.setOnAction(e -> closeTabs(getTabs().subList(getTabs().indexOf(tab) + 1, getTabs().size())));
+        javafx.scene.control.MenuItem closeAll = new javafx.scene.control.MenuItem("Close All");
+        closeAll.setOnAction(e -> closeTabs(getTabs()));
+        javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu(
+                close, closeOthers, closeRight, new javafx.scene.control.SeparatorMenuItem(), closeAll);
+        menu.setOnShowing(e -> {
+            int index = getTabs().indexOf(tab);
+            closeOthers.setDisable(getTabs().size() < 2);
+            closeRight.setDisable(index < 0 || index == getTabs().size() - 1);
+        });
+        tab.setContextMenu(menu);
+    }
+
+    /** Closes several tabs, asking about each unsaved one; stops if the user cancels. */
+    public void closeTabs(List<Tab> tabs) {
+        for (Tab tab : new java.util.ArrayList<>(tabs)) {
+            if (!closeTab(tab)) {
+                return;
+            }
+        }
+    }
+
+    /** Keeps the TabManager's documents in the same order as the tabs on screen. */
+    private void syncDocumentOrder() {
+        List<Document> order = new java.util.ArrayList<>();
+        for (Tab tab : getTabs()) {
+            Document document = getDocument(tab);
+            if (document != null) {
+                order.add(document);
+            }
+        }
+        tabManager.syncWith(order);
+        int selected = getSelectionModel().getSelectedIndex();
+        if (selected >= 0) {
+            tabManager.setActiveIndex(selected);
+        }
+    }
+
+    private void releaseTab(Tab tab) {
+        Runnable disposePreview = previewDisposers.remove(tab);
+        if (disposePreview != null) {
+            disposePreview.run();
+        }
+        editorMap.remove(tab);
+        drawingMap.remove(tab);
+    }
+
+    /**
+     * Sets what decides whether a tab may close, e.g. a "save changes?" dialog.
+     */
+    public void setCloseGuard(java.util.function.Predicate<Tab> closeGuard) {
+        this.closeGuard = closeGuard;
+    }
+
+    /**
+     * Closes a tab after checking the close guard.
+     *
+     * @return true if the tab was closed
+     */
+    public boolean closeTab(Tab tab) {
+        if (tab == null || !closeGuard.test(tab)) {
+            return false;
+        }
+        getTabs().remove(tab);
+        return true;
+    }
+
+    /**
+     * The drawing in a tab, or null for text tabs.
+     */
+    public DrawingPane getDrawing(Tab tab) {
+        return drawingMap.get(tab);
+    }
+
+    /**
+     * The drawing in the active tab, or null.
+     */
+    public DrawingPane getActiveDrawing() {
+        return getDrawing(getSelectionModel().getSelectedItem());
     }
 
     /**
@@ -253,9 +369,7 @@ public class EditorTabPane extends TabPane {
      * Closes all tabs.
      */
     public void closeAllTabs() {
-        getTabs().clear();
-        editorMap.clear();
-        drawingMap.clear();
+        getTabs().clear(); // releaseTab cleans each one up
         tabManager.closeAll();
     }
 }

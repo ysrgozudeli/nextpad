@@ -57,8 +57,10 @@ public class AppMenuBar extends MenuBar {
         Menu searchMenu = new Menu("Search");
         MenuItem findItem = createMenuItem("Find", "Ctrl+F");
         MenuItem replaceItem = createMenuItem("Replace", "Ctrl+H");
+        MenuItem findNextItem = createMenuItem("Find Next", "F3");
+        MenuItem findPreviousItem = createMenuItem("Find Previous", "Shift+F3");
 
-        searchMenu.getItems().addAll(findItem, replaceItem);
+        searchMenu.getItems().addAll(findItem, replaceItem, new SeparatorMenuItem(), findNextItem, findPreviousItem);
 
         // View Menu
         Menu viewMenu = new Menu("View");
