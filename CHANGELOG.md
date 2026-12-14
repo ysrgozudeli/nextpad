@@ -6,6 +6,8 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Zoom in drawings**: `Ctrl`+scroll zooms around the mouse pointer (25%-400%), and *View > Zoom In/Out/Reset*
+  now work in drawing tabs too. Lines stay sharp when zoomed in; the status bar shows the zoom level.
 - **Draw on Screen** (*Tools > Draw on Screen*, `Ctrl+Shift+H`, or the toolbar): draw over the whole screen to point at
   code or text, with pen, highlighter, arrow and rectangle in five colours. A small toolbox has Undo, Clear and Done;
   `Esc` brings the normal screen back. Nothing is saved.

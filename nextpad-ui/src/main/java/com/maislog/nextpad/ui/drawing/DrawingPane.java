@@ -13,6 +13,10 @@ import javafx.geometry.BoundingBox;
 import javafx.geometry.VPos;
 import javafx.scene.Cursor;
 import javafx.scene.canvas.Canvas;
+import javafx.geometry.Point2D;
+import javafx.scene.Group;
+import javafx.scene.input.ScrollEvent;
+import javafx.scene.transform.Scale;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
 import javafx.scene.control.ColorPicker;
@@ -109,6 +113,17 @@ public class DrawingPane extends BorderPane {
     private final ToggleButton fillBox = new ToggleButton();
     private boolean syncingControls;
     private ScrollPane scroll;
+
+    // Zoom: the surface is scaled, so mouse events and shapes stay in drawing units. When zoomed in,
+    // the canvas is rendered at a higher resolution (up to MAX_RENDER_SCALE) so lines stay sharp.
+    private static final double MIN_ZOOM = 0.25;
+    private static final double MAX_ZOOM = 4.0;
+    private static final double MAX_RENDER_SCALE = 2.0;
+    private static final double[] ZOOM_STEPS = {0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4};
+    private final Scale surfaceScale = new Scale(1, 1, 0, 0);
+    private final Scale canvasScale = new Scale(1, 1, 0, 0);
+    private double zoom = 1;
+    private double renderScale = 1;
     private final Map<String, Image> imageCache = new java.util.HashMap<>();
     private int resizeHandle = -1;
     private Shape resizeOriginal;
@@ -159,7 +174,17 @@ public class DrawingPane extends BorderPane {
         surface.setOnDragOver(this::onDragOver);
         surface.setOnDragDropped(this::onDragDropped);
 
-        scroll = new ScrollPane(surface);
+        surface.getTransforms().add(surfaceScale);
+        canvas.getTransforms().add(canvasScale);
+        // A Group sizes itself to the scaled surface, so the scroll bars follow the zoom.
+        scroll = new ScrollPane(new Group(surface));
+        scroll.addEventFilter(ScrollEvent.SCROLL, e -> {
+            if (e.isShortcutDown() && e.getDeltaY() != 0) {
+                Point2D at = surface.sceneToLocal(e.getSceneX(), e.getSceneY());
+                zoomTo(nextZoomStep(e.getDeltaY() > 0), at);
+                e.consume();
+            }
+        });
         scroll.setFocusTraversable(false);
         scroll.setStyle("-fx-background: #d9d9d9; -fx-background-color: #d9d9d9;");
         setCenter(scroll);
@@ -185,7 +210,8 @@ public class DrawingPane extends BorderPane {
         if (!selection.isEmpty()) {
             text += "  ·  " + selection.size() + " selected";
         }
-        return text + "  ·  " + tool.label + " tool";
+        text += "  ·  " + tool.label + " tool";
+        return Math.abs(zoom - 1) < 0.001 ? text : text + "  ·  " + Math.round(zoom * 100) + "%";
     }
 
     // Edit menu actions
@@ -813,6 +839,7 @@ public class DrawingPane extends BorderPane {
     private void redraw() {
         onStatusChange.run();
         GraphicsContext gc = canvas.getGraphicsContext2D();
+        gc.setTransform(renderScale, 0, 0, renderScale, 0, 0); // draw in drawing units at the render resolution
         gc.setFill(Color.WHITE);
         gc.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
         gc.setStroke(Color.web("#eef0f3"));
@@ -1396,14 +1423,90 @@ public class DrawingPane extends BorderPane {
         return out.toByteArray();
     }
 
-    /** The part of the canvas currently visible in the scroll pane. */
+    /** The part of the canvas currently visible in the scroll pane, in drawing units. */
     private Bounds visibleArea() {
         Bounds viewport = scroll.getViewportBounds();
         double vw = viewport.getWidth() > 0 ? viewport.getWidth() : 800;
         double vh = viewport.getHeight() > 0 ? viewport.getHeight() : 500;
-        double x = scroll.getHvalue() * Math.max(0, CANVAS_WIDTH - vw);
-        double y = scroll.getVvalue() * Math.max(0, CANVAS_HEIGHT - vh);
-        return new BoundingBox(x, y, vw, vh);
+        double x = scroll.getHvalue() * Math.max(0, CANVAS_WIDTH * zoom - vw);
+        double y = scroll.getVvalue() * Math.max(0, CANVAS_HEIGHT * zoom - vh);
+        return new BoundingBox(x / zoom, y / zoom, Math.min(vw / zoom, CANVAS_WIDTH), Math.min(vh / zoom, CANVAS_HEIGHT));
+    }
+
+    // ------------------------------------------------------------------ zoom
+
+    public void zoomIn() {
+        zoomTo(nextZoomStep(true), null);
+    }
+
+    public void zoomOut() {
+        zoomTo(nextZoomStep(false), null);
+    }
+
+    public void resetZoom() {
+        zoomTo(1, null);
+    }
+
+    public double getZoom() {
+        return zoom;
+    }
+
+    private double nextZoomStep(boolean in) {
+        if (in) {
+            for (double step : ZOOM_STEPS) {
+                if (step > zoom + 0.001) {
+                    return step;
+                }
+            }
+            return MAX_ZOOM;
+        }
+        for (int i = ZOOM_STEPS.length - 1; i >= 0; i--) {
+            if (ZOOM_STEPS[i] < zoom - 0.001) {
+                return ZOOM_STEPS[i];
+            }
+        }
+        return MIN_ZOOM;
+    }
+
+    /**
+     * Zooms so that the drawing point {@code anchor} stays where it is on screen
+     * (the centre of the visible area when null).
+     */
+    private void zoomTo(double newZoom, Point2D anchor) {
+        newZoom = clamp(newZoom, MIN_ZOOM, MAX_ZOOM);
+        if (Math.abs(newZoom - zoom) < 0.0001) {
+            return;
+        }
+        Bounds viewport = scroll.getViewportBounds();
+        double vw = viewport.getWidth();
+        double vh = viewport.getHeight();
+        Bounds visible = visibleArea();
+        if (anchor == null) {
+            anchor = new Point2D(visible.getCenterX(), visible.getCenterY());
+        }
+        // Where the anchor is inside the viewport, in screen pixels.
+        double ax = (anchor.getX() - visible.getMinX()) * zoom;
+        double ay = (anchor.getY() - visible.getMinY()) * zoom;
+
+        zoom = newZoom;
+        surfaceScale.setX(zoom);
+        surfaceScale.setY(zoom);
+        double newRenderScale = clamp(zoom, 1, MAX_RENDER_SCALE);
+        if (newRenderScale != renderScale) {
+            renderScale = newRenderScale;
+            canvas.setWidth(CANVAS_WIDTH * renderScale);
+            canvas.setHeight(CANVAS_HEIGHT * renderScale);
+            canvasScale.setX(1 / renderScale);
+            canvasScale.setY(1 / renderScale);
+            redraw();
+        }
+        scroll.layout();
+
+        double maxX = CANVAS_WIDTH * zoom - vw;
+        double maxY = CANVAS_HEIGHT * zoom - vh;
+        scroll.setHvalue(maxX > 0 ? clamp((anchor.getX() * zoom - ax) / maxX, 0, 1) : 0);
+        scroll.setVvalue(maxY > 0 ? clamp((anchor.getY() * zoom - ay) / maxY, 0, 1) : 0);
+        onStatusChange.run();
     }
 
     private void onDragOver(DragEvent e) {

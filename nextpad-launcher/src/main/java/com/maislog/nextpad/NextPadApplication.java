@@ -824,6 +824,8 @@ public class NextPadApplication extends Application {
         CodeEditor activeEditor = tabPane.getActiveEditor();
         if (activeEditor != null) {
             activeEditor.zoomIn();
+        } else if (tabPane.getActiveDrawing() != null) {
+            tabPane.getActiveDrawing().zoomIn();
         }
     }
 
@@ -831,6 +833,8 @@ public class NextPadApplication extends Application {
         CodeEditor activeEditor = tabPane.getActiveEditor();
         if (activeEditor != null) {
             activeEditor.zoomOut();
+        } else if (tabPane.getActiveDrawing() != null) {
+            tabPane.getActiveDrawing().zoomOut();
         }
     }
 
@@ -838,6 +842,8 @@ public class NextPadApplication extends Application {
         CodeEditor activeEditor = tabPane.getActiveEditor();
         if (activeEditor != null) {
             activeEditor.resetZoom();
+        } else if (tabPane.getActiveDrawing() != null) {
+            tabPane.getActiveDrawing().resetZoom();
         }
     }
 }
