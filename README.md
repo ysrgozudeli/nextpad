@@ -26,7 +26,7 @@ A lightweight, cross-platform text editor for developers, in the spirit of Notep
 
 ## Install
 
-Download the installer for your system from the [Releases page](https://github.com/pepolon/nextpad/releases):
+Download the installer for your system from the [Releases page](https://github.com/ysrgozudeli/nextpad/releases):
 
 | System | File |
 |---|---|

@@ -23,8 +23,8 @@ import java.util.Optional;
  */
 public final class UpdateChecker {
 
-    public static final String RELEASES_PAGE = "https://github.com/pepolon/nextpad/releases";
-    private static final String LATEST_RELEASE = "https://api.github.com/repos/pepolon/nextpad/releases/latest";
+    public static final String RELEASES_PAGE = "https://github.com/ysrgozudeli/nextpad/releases";
+    private static final String LATEST_RELEASE = "https://api.github.com/repos/ysrgozudeli/nextpad/releases/latest";
 
     public record Asset(String name, String downloadUrl) {
     }

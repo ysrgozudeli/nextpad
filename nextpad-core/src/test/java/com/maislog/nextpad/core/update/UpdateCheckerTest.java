@@ -14,7 +14,7 @@ class UpdateCheckerTest {
     private static final String RELEASE_JSON = """
             {
               "tag_name": "v0.2.0",
-              "html_url": "https://github.com/pepolon/nextpad/releases/tag/v0.2.0",
+              "html_url": "https://github.com/ysrgozudeli/nextpad/releases/tag/v0.2.0",
               "body": "Bug fixes",
               "assets": [
                 {"name": "NextPad-0.2.0-windows-x64.msi", "browser_download_url": "https://example.test/win.msi"},
