@@ -3,7 +3,7 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.1] - 2026-12-14
 
 ### Added
 - **Zoom in drawings**: `Ctrl`+scroll zooms around the mouse pointer (25%-400%), and *View > Zoom In/Out/Reset*
