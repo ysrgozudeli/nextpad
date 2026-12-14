@@ -66,6 +66,10 @@ public abstract class WebPreview extends StackPane {
         flush();
     }
 
+    protected boolean isPageLoaded() {
+        return pageLoaded;
+    }
+
     /** Called once the page has loaded, before the first render. */
     protected void onPageLoaded() {
     }

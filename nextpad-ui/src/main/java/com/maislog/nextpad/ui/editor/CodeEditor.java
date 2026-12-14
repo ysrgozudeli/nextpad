@@ -10,13 +10,30 @@ import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 import javafx.scene.text.Text;
 import org.fxmisc.richtext.CodeArea;
+import org.fxmisc.richtext.GenericStyledArea;
+import org.fxmisc.richtext.NavigationActions;
+import org.fxmisc.richtext.model.SegmentOps;
+import org.fxmisc.richtext.model.SimpleEditableStyledDocument;
 
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
 import java.util.function.IntFunction;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Code editor component using RichTextFX.
+ *
+ * <p>It is RichTextFX's {@code CodeArea} rebuilt on {@link GenericStyledArea}, because CodeArea does not
+ * let us choose how text is drawn, and we need that to show control characters as badges
+ * (see {@link SpecialChars}). The word navigation below is CodeArea's.
  */
-public class CodeEditor extends CodeArea {
+public class CodeEditor extends GenericStyledArea<Collection<String>, String, Collection<String>> {
+    private static final String INDENT = "    ";
+    private static final Pattern WORD_PATTERN = Pattern.compile("\\w+", Pattern.UNICODE_CHARACTER_CLASS);
+    private static final Pattern WORD_OR_SYMBOL = Pattern.compile("([\\W&&[^\\h]]{2}|\\w*)\\h*", Pattern.UNICODE_CHARACTER_CLASS);
+
     private Document document;
     private boolean ignoreTextChanges = false;
     private double fontSize = 14.0; // Default font size
@@ -33,9 +50,18 @@ public class CodeEditor extends CodeArea {
     private ColumnSelection columnSelection;
     // Interactive Markdown checklists ("- [ ] task")
     private TaskList taskList;
+    // "Show All Characters": spaces, tabs (SpecialChars) and line ends (LineEndMarks)
+    private boolean showAllCharacters;
+    private LineEndMarks lineEndMarks;
 
     public CodeEditor() {
-        super();
+        super(Collections.<String>emptyList(), (paragraph, classes) -> paragraph.getStyleClass().addAll(classes),
+                Collections.<String>emptyList(),
+                new SimpleEditableStyledDocument<>(Collections.<String>emptyList(), Collections.<String>emptyList()),
+                SegmentOps.styledTextOps(), false, SpecialChars::createNode);
+        getStyleClass().add("code-area");
+        getStylesheets().add(CodeArea.class.getResource("code-area.css").toExternalForm());
+        setUseInitialStyleForInsertion(true);
         initialize();
     }
 
@@ -59,15 +85,18 @@ public class CodeEditor extends CodeArea {
             }
         });
 
-        // Handle Tab key for indentation
+        // Tab indents, Shift+Tab unindents (all selected lines, like Notepad++)
         addEventFilter(KeyEvent.KEY_PRESSED, event -> {
-            if (event.getCode() == KeyCode.TAB && !columnSelection.isActive()) {
+            if (event.getCode() == KeyCode.TAB && !columnSelection.isActive()
+                    && !event.isControlDown() && !event.isAltDown() && !event.isMetaDown()) {
                 if (event.isShiftDown()) {
-                    // Shift+Tab: Decrease indent (TODO: implement)
+                    unindentSelectedLines();
+                } else if (selectionSpansLines()) {
+                    indentSelectedLines();
                 } else {
-                    // Tab: Insert spaces
-                    insertText(getCaretPosition(), "    ");
+                    replaceSelection(INDENT);
                 }
+                requestFollowCaret();
                 event.consume();
             }
         });
@@ -89,6 +118,8 @@ public class CodeEditor extends CodeArea {
 
         columnSelection = new ColumnSelection(this);
         taskList = new TaskList(this);
+        lineEndMarks = new LineEndMarks(this, () -> document != null
+                && document.getLineEnding() == Document.LineEnding.CRLF ? List.of("CR", "LF") : List.of("LF"));
 
         // Load custom CSS for column selection highlighting
         try {
@@ -96,6 +127,164 @@ public class CodeEditor extends CodeArea {
             getStylesheets().add(css);
         } catch (Exception e) {
             System.err.println("Failed to load editor-style.css: " + e.getMessage());
+        }
+    }
+
+    // ------------------------------------------------------------------ indentation
+
+    private boolean selectionSpansLines() {
+        var sel = getCaretSelectionBind();
+        return getSelection().getLength() > 0 && sel.getStartParagraphIndex() != sel.getEndParagraphIndex();
+    }
+
+    /** Selected lines [first, last]. A selection ending at the very start of a line leaves that line out. */
+    private int[] selectedLines() {
+        var sel = getCaretSelectionBind();
+        int first = sel.getStartParagraphIndex();
+        int last = sel.getEndParagraphIndex();
+        if (last > first && sel.getEndColumnPosition() == 0) {
+            last--;
+        }
+        return new int[]{first, last};
+    }
+
+    /** Tab with a multi-line selection: four spaces in front of every selected, non-empty line. */
+    public void indentSelectedLines() {
+        int[] lines = selectedLines();
+        int[] added = new int[lines[1] - lines[0] + 1];
+        StringBuilder sb = new StringBuilder();
+        for (int line = lines[0]; line <= lines[1]; line++) {
+            String text = getParagraph(line).getText();
+            if (!text.isEmpty() || lines[0] == lines[1]) {
+                sb.append(INDENT);
+                added[line - lines[0]] = INDENT.length();
+            }
+            sb.append(text);
+            if (line < lines[1]) {
+                sb.append('\n');
+            }
+        }
+        replaceLines(lines, sb.toString(), added);
+    }
+
+    /** Shift+Tab: removes one indent level (a tab, or up to four spaces) from every selected line. */
+    public void unindentSelectedLines() {
+        int[] lines = selectedLines();
+        int[] removed = new int[lines[1] - lines[0] + 1];
+        StringBuilder sb = new StringBuilder();
+        for (int line = lines[0]; line <= lines[1]; line++) {
+            String text = getParagraph(line).getText();
+            int cut = 0;
+            if (text.startsWith("\t")) {
+                cut = 1;
+            } else {
+                while (cut < INDENT.length() && cut < text.length() && text.charAt(cut) == ' ') {
+                    cut++;
+                }
+            }
+            removed[line - lines[0]] = -cut;
+            sb.append(text, cut, text.length());
+            if (line < lines[1]) {
+                sb.append('\n');
+            }
+        }
+        replaceLines(lines, sb.toString(), removed);
+    }
+
+    /**
+     * Replaces whole lines in one edit (one undo step) and moves the selection along with the text:
+     * {@code shift[i]} characters were added (or removed, if negative) at the start of line {@code first + i}.
+     */
+    private void replaceLines(int[] lines, String replacement, int[] shift) {
+        boolean changed = false;
+        for (int s : shift) {
+            changed |= s != 0;
+        }
+        if (!changed) {
+            return;
+        }
+        var anchor = offsetToPosition(getAnchor(), org.fxmisc.richtext.model.TwoDimensional.Bias.Forward);
+        int anchorLine = anchor.getMajor();
+        int anchorColumn = shifted(lines, shift, anchorLine, anchor.getMinor());
+        int caretLine = getCurrentParagraph();
+        int caretColumn = shifted(lines, shift, caretLine, getCaretColumn());
+        getUndoManager().preventMerge(); // each indent / unindent is its own undo step
+        replaceText(lines[0], 0, lines[1], getParagraph(lines[1]).length(), replacement);
+        getUndoManager().preventMerge();
+        selectRange(anchorLine, anchorColumn, caretLine, caretColumn);
+    }
+
+    private static int shifted(int[] lines, int[] shift, int line, int column) {
+        if (line < lines[0] || line > lines[1] || column == 0) {
+            return column; // column 0 stays at the line start (e.g. a selection ending on the next line)
+        }
+        int s = shift[line - lines[0]];
+        return s >= 0 ? column + s : Math.max(0, column + s);
+    }
+
+    // ------------------------------------------------------------------ word navigation (from CodeArea)
+
+    @Override
+    public void wordBreaksBackwards(int n, NavigationActions.SelectionPolicy selectionPolicy) {
+        if (getLength() == 0) {
+            return;
+        }
+        var csb = getCaretSelectionBind();
+        int paragraph = csb.getParagraphIndex();
+        int column = csb.getColumnPosition();
+        int prevWord = 0;
+        if (column == 0) {
+            prevWord = getParagraph(--paragraph).length();
+            moveTo(paragraph, prevWord, selectionPolicy);
+            return;
+        }
+        Matcher m = WORD_OR_SYMBOL.matcher(getText(paragraph));
+        while (m.find()) {
+            if (m.start() == column) {
+                moveTo(paragraph, prevWord, selectionPolicy);
+                break;
+            }
+            if ((prevWord = m.end()) >= column) {
+                moveTo(paragraph, m.start(), selectionPolicy);
+                break;
+            }
+        }
+    }
+
+    @Override
+    public void wordBreaksForwards(int n, NavigationActions.SelectionPolicy selectionPolicy) {
+        if (getLength() == 0) {
+            return;
+        }
+        var csb = getCaretSelectionBind();
+        int paragraph = csb.getParagraphIndex();
+        int column = csb.getColumnPosition();
+        Matcher m = WORD_OR_SYMBOL.matcher(getText(paragraph));
+        while (m.find()) {
+            if (m.start() > column) {
+                moveTo(paragraph, m.start(), selectionPolicy);
+                break;
+            }
+            if (m.hitEnd()) {
+                moveTo(paragraph + 1, 0, selectionPolicy);
+            }
+        }
+    }
+
+    @Override
+    public void selectWord() {
+        if (getLength() == 0) {
+            return;
+        }
+        var csb = getCaretSelectionBind();
+        int paragraph = csb.getParagraphIndex();
+        int column = csb.getColumnPosition();
+        Matcher m = WORD_PATTERN.matcher(getText(paragraph));
+        while (m.find()) {
+            if (m.end() > column) {
+                csb.selectRange(paragraph, m.start(), paragraph, m.end());
+                return;
+            }
         }
     }
 
@@ -132,7 +321,46 @@ public class CodeEditor extends CodeArea {
     }
 
     /** Width of the line-number column: room for the digits plus padding. */
-    private double gutterWidth() {
+    /**
+     * First and last line (0-based) that may be in view, found from what is under the top and bottom
+     * edges, with one line of margin. Use {@link #getParagraphBoundsOnScreen(int)} to skip lines out of view.
+     * ({@code getVisibleParagraphs()} can be stale after the editor is re-parented, e.g. into a preview split.)
+     */
+    int[] visibleLineRange() {
+        int last = getParagraphs().size() - 1;
+        return new int[]{Math.max(0, lineAt(0) - 1), Math.min(last, lineAt(getHeight()) + 1)};
+    }
+
+    /**
+     * The line at the top of the view (0-based); the fraction says how far it is scrolled past.
+     * Only meaningful after layout (e.g. from a post-layout pulse listener), not right after a scroll call.
+     */
+    public double topLine() {
+        int line = lineAt(0);
+        var bounds = getParagraphBoundsOnScreen(line).map(this::screenToLocal);
+        if (bounds.isEmpty() || bounds.get().getHeight() <= 0) {
+            return line;
+        }
+        double past = (0 - bounds.get().getMinY()) / bounds.get().getHeight();
+        return line + Math.max(0, Math.min(1, past));
+    }
+
+    /** Scrolls so that this line (0-based; a fraction is rounded) is at the top of the view. */
+    public void scrollToLine(double line) {
+        int last = getParagraphs().size() - 1;
+        showParagraphAtTop((int) Math.max(0, Math.min(last, Math.round(line))));
+    }
+
+    private int lineAt(double y) {
+        try {
+            int offset = hit(gutterWidth() + 1, y).getInsertionIndex();
+            return offsetToPosition(offset, org.fxmisc.richtext.model.TwoDimensional.Bias.Forward).getMajor();
+        } catch (RuntimeException notLaidOutYet) {
+            return 0; // e.g. a tab that was just opened and has no viewport yet
+        }
+    }
+
+    double gutterWidth() {
         Text probe = new Text("0");
         probe.setFont(Font.font("Consolas", fontSize));
         return Math.max(50, Math.ceil(gutterDigits * probe.getLayoutBounds().getWidth()) + 15);
@@ -177,6 +405,9 @@ public class CodeEditor extends CodeArea {
 
         // Update line numbers to match the new font size
         updateLineNumbers();
+        if (lineEndMarks != null) {
+            lineEndMarks.markDirty();
+        }
     }
 
     /**
@@ -207,9 +438,24 @@ public class CodeEditor extends CodeArea {
         updateFontSize();
     }
 
+    public boolean isShowAllCharacters() {
+        return showAllCharacters;
+    }
+
     /**
-     * Gets the current font size.
+     * Shows spaces as dots, tabs as lines and line ends as CR/LF badges, like Notepad++'s
+     * "Show All Characters". Control characters are always shown.
      */
+    public void setShowAllCharacters(boolean show) {
+        if (show == showAllCharacters) {
+            return;
+        }
+        showAllCharacters = show;
+        taskList.restyleAll();
+        lineEndMarks.setEnabled(show);
+    }
+
+    /** Gets the current font size. */
     public double getFontSize() {
         return fontSize;
     }
@@ -220,6 +466,7 @@ public class CodeEditor extends CodeArea {
     public void bindDocument(Document document) {
         this.document = document;
         loadDocumentContent();
+        lineEndMarks.markDirty(); // the line ending may differ
     }
 
     /**

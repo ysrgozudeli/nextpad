@@ -10,12 +10,15 @@ nextpad-core/      # no UI: Document, TabManager, tools (JwtDecoder, CronExplain
                    # (DrawingData, DrawingOps), update check (Version, UpdateChecker). Unit-tested.
 nextpad-plugins/   # plugin API + loader (early)
 nextpad-ui/        # JavaFX UI
-  editor/          # CodeEditor (CodeArea), ColumnSelection (Alt+drag, overlay-drawn), TaskList (checklists)
+  editor/          # CodeEditor (CodeArea rebuilt on GenericStyledArea), ColumnSelection (Alt+drag, overlay-drawn),
+                   # TaskList (checklists + per-line restyle), SpecialChars (NUL/ESC badges via the node factory,
+                   # whitespace marks), LineEndMarks (CR/LF badges on an overlay, drawn post-layout)
   tabs/            # EditorTabPane: text/drawing tabs, close guard, reorder, Mermaid split preview
   search/          # FindBar (find/replace)
   dialog/          # AppDialog (all popups) and Toast (non-blocking confirmations)
   drawing/         # DrawingPane (canvas, tools, selection, groups, images), DrawingIcons
-  preview/         # MermaidPreview (WebView + bundled mermaid in resources/mermaid)
+  preview/         # MermaidPreview (WebView + bundled mermaid in resources/mermaid), MarkdownPreview (scroll sync via
+                   # data-line attributes from MarkdownRenderer.toHtmlWithSourceLines)
   toolbar/, menu/, statusbar/
 nextpad-launcher/  # NextPadApplication (wires everything), Launcher (main class for packaged apps)
 packaging/         # package.sh (jpackage), icons, linux-resources (.desktop with StartupWMClass)
@@ -56,6 +59,13 @@ UI behaviour has no automated tests in the repo; verify UI changes by driving th
 - Commits use the GitHub noreply address (repo-local git config); never commit with a personal email.
 
 ## Pitfalls
+
+- Use `CodeEditor.visibleLineRange()` + `getParagraphBoundsOnScreen(line)` for overlays: `getVisibleParagraphs()`
+  goes stale after the editor is re-parented (e.g. into the preview split).
+- The editor holds text with LF line ends only; `Document.fromFileText` remembers CRLF and `getContentForSave()` restores it.
+  Always save via `getContentForSave()`.
+- Line styles are set in one place (`TaskList.restyle`, which overlays `SpecialChars`); another `setStyleSpans`
+  elsewhere would wipe the control-character badges and whitespace marks.
 
 - JavaFX `ComboBox`/`ColorPicker.setValue` does not fire `onAction`; listen to `valueProperty` instead.
 - JavaFX WebView lays out `width="100%"` SVGs badly; mermaid SVGs get explicit sizes (see preview.html).

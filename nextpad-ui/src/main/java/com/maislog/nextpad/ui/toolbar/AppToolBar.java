@@ -3,6 +3,7 @@ package com.maislog.nextpad.ui.toolbar;
 import javafx.geometry.Insets;
 import javafx.scene.control.Button;
 import javafx.scene.control.Separator;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToolBar;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
@@ -29,6 +30,7 @@ public class AppToolBar extends ToolBar {
     private Button mermaidButton;
     private Button markdownButton;
     private Button drawOnScreenButton;
+    private ToggleButton showAllCharactersButton;
 
     public AppToolBar() {
         createToolBar();
@@ -53,6 +55,7 @@ public class AppToolBar extends ToolBar {
         mermaidButton = createIconButton(createMermaidIcon(), "Mermaid preview (Ctrl+Shift+M)");
         markdownButton = createIconButton(createMarkdownIcon(), "Markdown preview (Ctrl+Shift+V)");
         drawOnScreenButton = createIconButton(createHighlighterIcon(), "Draw on screen: point at code with a pen or highlighter (Ctrl+Shift+H)");
+        showAllCharactersButton = createToggleButton(createPilcrowIcon(), "Show all characters: spaces, tabs and line ends");
 
         // Add spacing
         HBox spacer = new HBox();
@@ -70,6 +73,8 @@ public class AppToolBar extends ToolBar {
             markdownButton,
             new Separator(),
             drawOnScreenButton,
+            new Separator(),
+            showAllCharactersButton,
             spacer
         );
     }
@@ -190,6 +195,40 @@ public class AppToolBar extends ToolBar {
         Polygon head = paint(new Polygon(13.5, 7.5, 18.5, 7.5, 16, 10.5), ink, ink);
         head.setStrokeWidth(1);
         return icon(new Group(frame, m, stem, head));
+    }
+
+    /** The pilcrow (¶), as in Word and Notepad++: "show all characters". */
+    private StackPane createPilcrowIcon() {
+        Color ink = Color.web("#3c4652");
+        Circle bowl = new Circle(6, 5.5, 4.5, ink);
+        Rectangle left = new Rectangle(8.5, 1, 1.8, 17);
+        left.setFill(ink);
+        Rectangle right = new Rectangle(12.5, 1, 1.8, 17);
+        right.setFill(ink);
+        Rectangle top = new Rectangle(6, 1, 9, 1.8);
+        top.setFill(ink);
+        return icon(new Group(bowl, left, right, top));
+    }
+
+    /** Like {@link #createIconButton}, but stays pressed while selected. */
+    private ToggleButton createToggleButton(StackPane icon, String tooltipText) {
+        ToggleButton button = new ToggleButton();
+        button.setGraphic(icon);
+        Tooltip tooltip = new Tooltip(tooltipText);
+        tooltip.setStyle("-fx-background-color: #e0e0e0; -fx-text-fill: #000000; -fx-font-size: 12px;");
+        button.setTooltip(tooltip);
+        button.setFocusTraversable(false);
+        button.setStyle(BUTTON_IDLE);
+        Runnable restyle = () -> button.setStyle(button.isSelected() || button.isPressed() ? BUTTON_PRESSED
+                : button.isHover() ? BUTTON_HOVER : BUTTON_IDLE);
+        button.hoverProperty().addListener((obs, was, is) -> restyle.run());
+        button.pressedProperty().addListener((obs, was, is) -> restyle.run());
+        button.selectedProperty().addListener((obs, was, is) -> restyle.run());
+        return button;
+    }
+
+    public ToggleButton getShowAllCharactersButton() {
+        return showAllCharactersButton;
     }
 
     private Button createIconButton(StackPane icon, String tooltipText) {

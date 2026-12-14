@@ -28,7 +28,13 @@ Column editing, find & replace, checklists, a JWT decoder, a cron explainer and 
 
 ### Editing
 - Multiple tabs: drag to reorder, right-click for *Close / Close Others / Close Tabs to the Right / Close All*, middle-click to close
-- Line numbers, monospace editor, Tab inserts 4 spaces, Ctrl+scroll to zoom
+- Line numbers, monospace editor, Ctrl+scroll to zoom
+- `Tab` / `Shift+Tab` indent and unindent every selected line (4 spaces)
+- Control characters (NUL, ESC, DEL, ...) shown as dark badges like Notepad++, so you can spot them
+- **Show All Characters** (toolbar `¶` or *View*): spaces as dots, tabs as lines, line endings as `CR` `LF` badges
+- Windows (CRLF) files keep their line endings when saved; the status bar shows CRLF or LF
+- Markdown files (`.md`) open with the live preview next to them; editor and preview scroll together
+- Reopens the files you had open, *File > Recent Files*, and Open/Save As start in the current file's folder
 - **Column (rectangular) selection like Notepad++**: `Alt+drag`, `Alt+Shift+click/drag`, `Alt+Shift+arrows`; type, delete or paste on every line at once; works past the end of short lines
 - **Find & Replace** (`Ctrl+F`, `Ctrl+H`, `F3` / `Shift+F3`) with match case, whole word, regular expressions and a match counter; Replace All is a single undo step
 - **Checklists**: write Markdown tasks (`- [ ] task`); click the box or press `Ctrl+Enter` to tick it (or turn a plain line into a task), `Enter` continues the list, the status bar shows progress.

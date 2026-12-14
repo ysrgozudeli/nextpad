@@ -95,12 +95,21 @@ public class EditorTabPane extends TabPane {
         });
     }
 
+    private boolean showAllCharacters;
+
+    /** View > Show All Characters, for every text tab (open now or later). */
+    public void setShowAllCharacters(boolean show) {
+        showAllCharacters = show;
+        editorMap.values().forEach(editor -> editor.setShowAllCharacters(show));
+    }
+
     /**
      * Creates a new editor tab for a document.
      */
     public Tab createTab(Document document) {
         CodeEditor editor = new CodeEditor();
         editor.bindDocument(document);
+        editor.setShowAllCharacters(showAllCharacters);
 
         Tab tab = new Tab();
         tab.setContent(editor);
@@ -305,12 +314,63 @@ public class EditorTabPane extends TabPane {
         preview.renderNow(editor.getText());
         tab.setContent(split);
 
+        // Markdown: editor and preview scroll together.
+        Runnable stopScrollSync = preview instanceof MarkdownPreview markdown ? syncScrolling(editor, markdown) : () -> { };
+
         previews.put(tab, new OpenPreview(kind, () -> {
+            stopScrollSync.run();
             editor.textProperty().removeListener(onTextChange);
             split.getItems().clear(); // release the editor so it can go back into the tab
         }));
         focusEditor(tab);
         return true;
+    }
+
+    /**
+     * Keeps a Markdown preview at the same place as the editor, both ways: scrolling the editor scrolls
+     * the preview to the same source line, and scrolling the preview scrolls the editor. A scroll caused
+     * by the other side is not echoed back. Returns the clean-up.
+     */
+    private Runnable syncScrolling(CodeEditor editor, MarkdownPreview preview) {
+        long[] ignoreEditorUntil = {0};
+        boolean[] editorMoved = {true}; // true: also sync once at the start
+        double[] lastSent = {-1};
+        ChangeListener<Double> onEditorScroll = (obs, oldY, newY) -> {
+            if (System.currentTimeMillis() >= ignoreEditorUntil[0]) {
+                editorMoved[0] = true;
+                javafx.application.Platform.requestNextPulse();
+            }
+        };
+        // The editor's top line is only right once the frame has been laid out.
+        Runnable afterLayout = () -> {
+            if (!editorMoved[0] || editor.getScene() == null) {
+                return;
+            }
+            editorMoved[0] = false;
+            double line = editor.topLine();
+            if (Math.abs(line - lastSent[0]) > 0.01) {
+                lastSent[0] = line;
+                preview.scrollToLine(line);
+            }
+        };
+        javafx.scene.Scene scene = getScene();
+        editor.estimatedScrollYProperty().addListener(onEditorScroll);
+        if (scene != null) {
+            scene.addPostLayoutPulseListener(afterLayout);
+            javafx.application.Platform.requestNextPulse();
+        }
+        preview.setOnScrolled(line -> {
+            ignoreEditorUntil[0] = System.currentTimeMillis() + 250; // don't echo the editor's move back
+            lastSent[0] = line;
+            editor.scrollToLine(line);
+        });
+        return () -> {
+            editor.estimatedScrollYProperty().removeListener(onEditorScroll);
+            if (scene != null) {
+                scene.removePostLayoutPulseListener(afterLayout);
+            }
+            preview.setOnScrolled(null);
+        };
     }
 
     /**

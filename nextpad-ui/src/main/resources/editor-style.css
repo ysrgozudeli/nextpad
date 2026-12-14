@@ -32,3 +32,30 @@
     -fx-fill: #9a9a9a;
     -fx-strikethrough: true;
 }
+
+/* Control characters (NUL, ESC, ...) as dark badges, like Notepad++ (see ControlChars) */
+.control-char-badge {
+    -fx-background-color: #3a3a3a;
+    -fx-background-radius: 3;
+    -fx-text-fill: #ffffff;
+    -fx-font-size: 0.8em;
+    -fx-padding: 0 2 0 2;
+}
+
+/* Show All Characters: spaces as dots, tabs as a line across their width (see SpecialChars) */
+.ws-space {
+    -fx-fill: #b4b4b4;
+}
+
+.ws-tab {
+    -fx-fill: #b4b4b4;
+    -fx-strikethrough: true;
+}
+
+/* Show All Characters: line endings as "CR" "LF" badges, like Notepad++ (see LineEndMarks) */
+.eol-badge {
+    -fx-background-color: #9a9a9a;
+    -fx-background-radius: 3;
+    -fx-text-fill: #ffffff;
+    -fx-padding: 0 2 0 2;
+}

@@ -164,6 +164,7 @@ final class TaskList {
     }
 
     // ------------------------------------------------------------------ styling
+    // Every changed line is restyled here, so the SpecialChars marks (control characters, whitespace) are added here too.
 
     void restyleAll() {
         markDirty(0, area.getParagraphs().size() - 1);
@@ -209,6 +210,6 @@ final class TaskList {
                 spans.add(done ? List.of("task-done") : Collections.emptyList(), rest);
             }
         }
-        area.setStyleSpans(line, 0, spans.create());
+        area.setStyleSpans(line, 0, SpecialChars.overlay(text, spans.create(), area.isShowAllCharacters()));
     }
 }

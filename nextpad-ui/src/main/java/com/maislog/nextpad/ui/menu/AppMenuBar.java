@@ -11,6 +11,9 @@ import javafx.scene.input.KeyCombination;
  */
 public class AppMenuBar extends MenuBar {
 
+    private javafx.scene.control.CheckMenuItem showAllCharactersItem;
+    private Menu recentFilesMenu;
+
     public AppMenuBar() {
         createMenus();
     }
@@ -26,8 +29,10 @@ public class AppMenuBar extends MenuBar {
         MenuItem closeItem = createMenuItem("Close Tab", "Ctrl+W");
         MenuItem exitItem = createMenuItem("Exit", "Alt+F4");
 
+        recentFilesMenu = new Menu("Recent Files"); // filled by the application
+
         fileMenu.getItems().addAll(
-                newItem, newDrawingItem, openItem,
+                newItem, newDrawingItem, openItem, recentFilesMenu,
                 new SeparatorMenuItem(),
                 saveItem, saveAsItem,
                 new SeparatorMenuItem(),
@@ -68,7 +73,9 @@ public class AppMenuBar extends MenuBar {
         MenuItem zoomOutItem = createMenuItem("Zoom Out", "Ctrl+Minus");
         MenuItem resetZoomItem = createMenuItem("Reset Zoom", "Ctrl+0");
 
-        viewMenu.getItems().addAll(zoomInItem, zoomOutItem, resetZoomItem);
+        showAllCharactersItem = new javafx.scene.control.CheckMenuItem("Show All Characters");
+
+        viewMenu.getItems().addAll(zoomInItem, zoomOutItem, resetZoomItem, new SeparatorMenuItem(), showAllCharactersItem);
 
         // Tools Menu
         Menu toolsMenu = new Menu("Tools");
@@ -109,6 +116,16 @@ public class AppMenuBar extends MenuBar {
     /**
      * Gets a menu item by its text for setting actions.
      */
+    /** File > Recent Files; the application fills it. */
+    public Menu getRecentFilesMenu() {
+        return recentFilesMenu;
+    }
+
+    /** View > Show All Characters (spaces, tabs, line ends). */
+    public javafx.scene.control.CheckMenuItem getShowAllCharactersItem() {
+        return showAllCharactersItem;
+    }
+
     public MenuItem getMenuItem(String menuText, String itemText) {
         for (Menu menu : getMenus()) {
             if (menu.getText().equals(menuText)) {

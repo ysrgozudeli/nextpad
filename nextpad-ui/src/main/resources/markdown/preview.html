@@ -102,7 +102,84 @@
     }
     renderSeq++;
     renderDiagrams();
+    resync();
   }
+
+  // ---------------------------------------------------------------- scroll sync with the editor
+  // Block elements carry data-line (their first source line). Between two of them, positions are
+  // interpolated, so the preview moves smoothly while the editor scrolls, and the other way around.
+  var syncLine = null;          // the source line at the top, last set by either side
+  var ignoreScrollUntil = 0;    // our own scrollTo() also fires 'scroll'; don't echo it back
+
+  function lineAnchors() {
+    var els = document.querySelectorAll('#out [data-line]');
+    var byLine = {};
+    for (var i = 0; i < els.length; i++) {
+      var rect = els[i].getBoundingClientRect();
+      if (!rect.height) continue;
+      var line = +els[i].getAttribute('data-line');
+      var top = rect.top + window.pageYOffset;
+      if (byLine[line] === undefined || top < byLine[line]) byLine[line] = top;
+    }
+    var list = [];
+    for (var key in byLine) list.push({ line: +key, top: byLine[key] });
+    list.sort(function (a, b) { return a.line - b.line; });
+    // Keep positions increasing with lines (nested blocks can break that).
+    var clean = [];
+    for (var j = 0; j < list.length; j++) {
+      if (!clean.length || list[j].top >= clean[clean.length - 1].top) clean.push(list[j]);
+    }
+    return clean;
+  }
+
+  // Called from Java: show this source line (fractional) at the top.
+  function scrollToLine(line) {
+    syncLine = line;
+    var a = lineAnchors();
+    var y = 0;
+    if (a.length && line > a[0].line) {
+      var i = 0;
+      while (i + 1 < a.length && a[i + 1].line <= line) i++;
+      var prev = a[i], next = a[i + 1];
+      if (next) {
+        y = prev.top + (next.top - prev.top) * (line - prev.line) / (next.line - prev.line);
+      } else {
+        var end = document.body.scrollHeight;
+        var perLine = 20;
+        y = Math.min(end, prev.top + (line - prev.line) * perLine);
+      }
+    }
+    ignoreScrollUntil = Date.now() + 250;
+    window.scrollTo(0, Math.max(0, y - 10));
+  }
+
+  function resync() {
+    if (syncLine !== null) scrollToLine(syncLine);
+  }
+
+  // Images finish loading after render and push the text down: keep the synced line in place.
+  document.addEventListener('load', function (e) {
+    if (e.target && e.target.tagName === 'IMG') resync();
+  }, true);
+
+  window.addEventListener('scroll', function () {
+    if (Date.now() < ignoreScrollUntil || !window.nextpad) return;
+    var a = lineAnchors();
+    if (!a.length) return;
+    var y = window.pageYOffset + 10;
+    var line;
+    if (window.pageYOffset <= 0 || y <= a[0].top) {
+      line = window.pageYOffset <= 0 ? 0 : a[0].line;
+    } else {
+      var i = 0;
+      while (i + 1 < a.length && a[i + 1].top <= y) i++;
+      var prev = a[i], next = a[i + 1];
+      line = next ? prev.line + (next.line - prev.line) * (y - prev.top) / (next.top - prev.top)
+                  : prev.line + (y - prev.top) / 20;
+    }
+    syncLine = line;
+    window.nextpad.previewScrolled(String(line));
+  });
 
   // The page itself comes from inside the app's jar, and WebKit won't let it load file: images.
   // So local images (relative to the document, or file: URLs) are read by Java and inlined.
@@ -129,6 +206,7 @@
       var source = blocks[i].textContent;
       var box = document.createElement('div');
       box.className = 'mermaid-diagram';
+      if (pre.getAttribute('data-line')) box.setAttribute('data-line', pre.getAttribute('data-line'));
       pre.parentNode.replaceChild(box, pre);
       if (diagramCache[source]) {
         box.innerHTML = diagramCache[source];
@@ -148,6 +226,7 @@
           if (seq !== renderSeq) return; // a newer render replaced this page
           p.box.innerHTML = result.svg;
           fitDiagrams();
+          resync(); // the diagram changed the page height
         }).catch(function (e) {
           var leftover = document.getElementById('d' + id);
           if (leftover) leftover.parentNode.removeChild(leftover);

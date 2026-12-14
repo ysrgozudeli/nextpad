@@ -1,5 +1,6 @@
 package com.maislog.nextpad;
 
+import com.maislog.nextpad.core.config.RecentFiles;
 import com.maislog.nextpad.core.document.Document;
 import com.maislog.nextpad.core.drawing.DrawingData;
 import com.maislog.nextpad.core.tab.TabManager;
@@ -17,6 +18,10 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.StackPane;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
 import com.maislog.nextpad.ui.menu.AppMenuBar;
 import com.maislog.nextpad.ui.statusbar.StatusBar;
 import com.maislog.nextpad.ui.tabs.EditorTabPane;
@@ -79,6 +84,10 @@ public class NextPadApplication extends Application {
         findBar = new FindBar(() -> tabPane.getActiveEditor());
         tabPane.setCloseGuard(this::confirmClose);
 
+        // Recent files (File > Recent Files)
+        recentFiles = RecentFiles.decode(prefs.get("files.recent", null), RECENT_FILES_MAX);
+        rebuildRecentFilesMenu();
+
         // Setup menu and toolbar actions
         setupMenuActions();
         setupToolBarActions();
@@ -110,15 +119,19 @@ public class NextPadApplication extends Application {
         primaryStage.setScene(scene);
         // Closing the window asks about unsaved changes, like File > Exit.
         primaryStage.setOnCloseRequest(e -> {
-            if (!confirmCloseAll()) {
+            if (confirmCloseAll()) {
+                saveSession();
+            } else {
                 e.consume();
             }
         });
         installWindowTitleUpdates();
         primaryStage.show();
 
-        // Create initial empty document
-        createNewDocument();
+        // Reopen the files of the last session (and any passed on the command line), or start empty.
+        if (!restoreSessionAndOpenArguments()) {
+            createNewDocument();
+        }
 
         // Load plugins
         loadPlugins();
@@ -184,6 +197,16 @@ public class NextPadApplication extends Application {
         toolBar.getMermaidButton().setOnAction(e -> toggleMermaidPreview());
         toolBar.getMarkdownButton().setOnAction(e -> toggleMarkdownPreview());
         toolBar.getDrawOnScreenButton().setOnAction(e -> screenAnnotator.toggle());
+
+        // Show All Characters: toolbar button and View menu item stay in sync; the choice is remembered.
+        var showAllButton = toolBar.getShowAllCharactersButton().selectedProperty();
+        showAllButton.bindBidirectional(menuBar.getShowAllCharactersItem().selectedProperty());
+        showAllButton.set(prefs.getBoolean("view.showAllCharacters", false));
+        tabPane.setShowAllCharacters(showAllButton.get());
+        showAllButton.addListener((obs, was, show) -> {
+            tabPane.setShowAllCharacters(show);
+            prefs.putBoolean("view.showAllCharacters", show);
+        });
     }
 
     /** Tabs on top, with a find bar above them and a friendly empty state when nothing is open. */
@@ -322,6 +345,11 @@ public class NextPadApplication extends Application {
         }
     }
 
+    private static boolean isMarkdownFile(String name) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        return lower.endsWith(".md") || lower.endsWith(".markdown");
+    }
+
     private void toggleMarkdownPreview() {
         if (tabPane.getActiveEditor() == null) {
             AppDialog.info(primaryStage, "Markdown preview needs a text tab",
@@ -392,6 +420,7 @@ public class NextPadApplication extends Application {
             new FileChooser.ExtensionFilter("Python Files", "*.py")
         );
 
+        fileChooser.setInitialDirectory(startFolder());
         File file = fileChooser.showOpenDialog(primaryStage);
 
         if (file != null) {
@@ -412,7 +441,7 @@ public class NextPadApplication extends Application {
         }
         try {
             String content = Files.readString(file.toPath(), StandardCharsets.UTF_8);
-            Document doc = new Document(content, file.toPath());
+            Document doc = Document.fromFileText(content, file.toPath()); // remembers CRLF, saves it back
             doc.setModified(false);
 
             if (DrawingData.isDrawingFile(file.getName())) {
@@ -424,6 +453,7 @@ public class NextPadApplication extends Application {
                 }
                 tabManager.addDocument(doc);
                 tabPane.createDrawingTab(doc);
+                rememberFile(file);
                 return;
             }
 
@@ -437,10 +467,138 @@ public class NextPadApplication extends Application {
                 attachStatusBarListeners(editor);
                 updateStatusBar();
             }
+            if (isMarkdownFile(file.getName())) {
+                tabPane.togglePreview(EditorTabPane.PreviewKind.MARKDOWN); // Markdown opens with its preview
+            }
+            rememberFile(file);
 
         } catch (IOException e) {
             AppDialog.error(primaryStage, "Couldn't open the file", e.getMessage());
         }
+    }
+
+    // ------------------------------------------------------------------ recent files, last folder, session
+
+    private static final int RECENT_FILES_MAX = 10;
+    private RecentFiles recentFiles;
+
+    /** A file was opened or saved: put it on top of Recent Files and remember its folder. */
+    private void rememberFile(File file) {
+        recentFiles.add(file.toPath());
+        prefs.put("files.recent", recentFiles.encode());
+        File folder = file.getAbsoluteFile().getParentFile();
+        if (folder != null) {
+            prefs.put("files.lastFolder", folder.getPath());
+        }
+        rebuildRecentFilesMenu();
+    }
+
+    /**
+     * Where Open and Save As start: the current file's folder, else the last folder used
+     * (if it still exists), else the system default.
+     */
+    private File startFolder() {
+        Document active = tabPane.getDocument(tabPane.getSelectionModel().getSelectedItem());
+        if (active != null && active.getFilePath() != null) {
+            File folder = active.getFilePath().toAbsolutePath().getParent().toFile();
+            if (folder.isDirectory()) {
+                return folder;
+            }
+        }
+        String last = prefs.get("files.lastFolder", null);
+        return last != null && new File(last).isDirectory() ? new File(last) : null;
+    }
+
+    private void rebuildRecentFilesMenu() {
+        var menu = menuBar.getRecentFilesMenu();
+        menu.getItems().clear();
+        List<Path> paths = recentFiles.list();
+        if (paths.isEmpty()) {
+            MenuItem none = new MenuItem("No recent files");
+            none.setDisable(true);
+            menu.getItems().add(none);
+            return;
+        }
+        for (int i = 0; i < paths.size(); i++) {
+            Path path = paths.get(i);
+            // "_1 name   (folder)": the number is the keyboard mnemonic, as in Notepad++.
+            String label = (i < 9 ? "_" + (i + 1) : "1_0") + "  " + path.getFileName().toString().replace("_", "__")
+                    + "    " + Objects.toString(path.getParent(), "").replace("_", "__");
+            MenuItem item = new MenuItem(label);
+            item.setMnemonicParsing(true);
+            item.setOnAction(e -> openRecentFile(path));
+            menu.getItems().add(item);
+        }
+        MenuItem clear = new MenuItem("Clear Recent Files");
+        clear.setOnAction(e -> {
+            recentFiles.clear();
+            prefs.remove("files.recent");
+            rebuildRecentFilesMenu();
+        });
+        menu.getItems().addAll(new SeparatorMenuItem(), clear);
+    }
+
+    private void openRecentFile(Path path) {
+        if (!Files.isRegularFile(path)) {
+            AppDialog.warning(primaryStage, "File not found",
+                    path + "\n\nIt may have been moved or deleted. It is removed from Recent Files.");
+            recentFiles.remove(path);
+            prefs.put("files.recent", recentFiles.encode());
+            rebuildRecentFilesMenu();
+            return;
+        }
+        openPath(path.toFile());
+    }
+
+    /** Remembers which files are open (and which tab is selected), to reopen them next time. */
+    private void saveSession() {
+        RecentFiles session = new RecentFiles(Integer.MAX_VALUE);
+        var tabs = tabPane.getTabs();
+        for (int i = tabs.size() - 1; i >= 0; i--) { // added last-first, so the list ends up in tab order
+            Document doc = tabPane.getDocument(tabs.get(i));
+            if (doc != null && doc.getFilePath() != null) {
+                session.add(doc.getFilePath());
+            }
+        }
+        prefs.put("session.files", session.encode());
+        Document selected = tabPane.getDocument(tabPane.getSelectionModel().getSelectedItem());
+        if (selected != null && selected.getFilePath() != null) {
+            prefs.put("session.selected", selected.getFilePath().toAbsolutePath().normalize().toString());
+        } else {
+            prefs.remove("session.selected");
+        }
+    }
+
+    /**
+     * Startup: reopens the files of the last session that still exist, then any files passed on the
+     * command line (e.g. "Open with NextPad"). Returns true if anything was opened.
+     */
+    private boolean restoreSessionAndOpenArguments() {
+        int before = tabPane.getTabs().size();
+        for (Path path : RecentFiles.decode(prefs.get("session.files", null), Integer.MAX_VALUE).list()) {
+            if (Files.isRegularFile(path)) {
+                openPath(path.toFile());
+            }
+        }
+        String selected = prefs.get("session.selected", null);
+        boolean fromArguments = false;
+        for (String argument : getParameters().getUnnamed()) {
+            File file = new File(argument);
+            if (file.isFile()) {
+                openPath(file); // selects its tab
+                fromArguments = true;
+            }
+        }
+        if (!fromArguments && selected != null) {
+            for (var tab : tabPane.getTabs()) {
+                Document doc = tabPane.getDocument(tab);
+                if (doc != null && doc.getFilePath() != null
+                        && doc.getFilePath().toAbsolutePath().normalize().toString().equals(selected)) {
+                    tabPane.getSelectionModel().select(tab);
+                }
+            }
+        }
+        return tabPane.getTabs().size() > before;
     }
 
     private void saveFile() {
@@ -461,7 +619,7 @@ public class NextPadApplication extends Application {
             return saveTabAs(tab);
         }
         try {
-            Files.writeString(doc.getFilePath(), doc.getContent(), doc.getEncoding());
+            Files.writeString(doc.getFilePath(), doc.getContentForSave(), doc.getEncoding());
             doc.setModified(false);
             tabPane.refreshAllTabTitles();
             showNotification("File saved: " + doc.getFileName());
@@ -503,6 +661,7 @@ public class NextPadApplication extends Application {
             new FileChooser.ExtensionFilter("Python Files", "*.py")
         );
 
+        fileChooser.setInitialDirectory(startFolder());
         File file = fileChooser.showSaveDialog(primaryStage);
         if (file != null && drawing && !DrawingData.isDrawingFile(file.getName())) {
             file = new File(file.getParentFile(), file.getName() + "." + DrawingData.FILE_EXTENSION);
@@ -512,9 +671,10 @@ public class NextPadApplication extends Application {
             return false;
         }
         try {
-            Files.writeString(file.toPath(), doc.getContent(), doc.getEncoding());
+            Files.writeString(file.toPath(), doc.getContentForSave(), doc.getEncoding());
             doc.setFilePath(file.toPath());
             doc.setModified(false);
+            rememberFile(file);
             tabPane.refreshAllTabTitles();
             showNotification("File saved: " + doc.getFileName());
             return true;
@@ -538,7 +698,7 @@ public class NextPadApplication extends Application {
                         continue;
                     }
                     try {
-                        Files.writeString(doc.getFilePath(), doc.getContent(), doc.getEncoding());
+                        Files.writeString(doc.getFilePath(), doc.getContentForSave(), doc.getEncoding());
                         doc.setModified(false);
                         savedCount++;
                     } catch (IOException e) {
@@ -565,6 +725,7 @@ public class NextPadApplication extends Application {
 
     private void exit() {
         if (confirmCloseAll()) {
+            saveSession();
             primaryStage.close();
         }
     }

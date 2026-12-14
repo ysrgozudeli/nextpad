@@ -548,21 +548,16 @@ final class ColumnSelection {
         if (!active) {
             return;
         }
-        int visibleCount = area.getVisibleParagraphs().size();
-        if (visibleCount == 0) {
-            return;
-        }
         try {
-            int firstVisible = area.visibleParToAllParIndex(0);
-            int lastVisible = area.visibleParToAllParIndex(visibleCount - 1);
+            int[] visible = area.visibleLineRange();
             int sc = startCol();
             int ec = endCol();
-            for (int l = Math.max(firstLine(), firstVisible); l <= Math.min(lastLine(), lastVisible); l++) {
-                Optional<Integer> visibleIndex = area.allParToVisibleParIndex(l);
-                if (visibleIndex.isEmpty()) {
+            for (int l = Math.max(firstLine(), visible[0]); l <= Math.min(lastLine(), visible[1]); l++) {
+                Optional<Bounds> parOnScreen = area.getParagraphBoundsOnScreen(l);
+                if (parOnScreen.isEmpty()) {
                     continue;
                 }
-                Bounds par = area.screenToLocal(area.getVisibleParagraphBoundsOnScreen(visibleIndex.get()));
+                Bounds par = area.screenToLocal(parOnScreen.get());
                 if (par == null) {
                     continue;
                 }
@@ -620,10 +615,9 @@ final class ColumnSelection {
 
     /** X of column 0, taken from any visible non-empty line. */
     private Double textOriginX() {
-        int visibleCount = area.getVisibleParagraphs().size();
-        for (int v = 0; v < visibleCount; v++) {
-            int line = area.visibleParToAllParIndex(v);
-            if (lineLength(line) > 0) {
+        int[] visible = area.visibleLineRange();
+        for (int line = visible[0]; line <= visible[1]; line++) {
+            if (lineLength(line) > 0 && area.getParagraphBoundsOnScreen(line).isPresent()) {
                 Bounds b = charBounds(area.getAbsolutePosition(line, 0));
                 if (b != null) {
                     cachedTextOriginX = b.getMinX();
@@ -636,11 +630,11 @@ final class ColumnSelection {
 
     /** Fallback when every visible line is empty: place a probe character, measure, remove it. */
     private Double measureEmptyOrigin() {
-        int visibleCount = area.getVisibleParagraphs().size();
-        if (visibleCount == 0) {
-            return null;
+        int[] visible = area.visibleLineRange();
+        Bounds par = null;
+        for (int line = visible[0]; line <= visible[1] && par == null; line++) {
+            par = area.getParagraphBoundsOnScreen(line).map(area::screenToLocal).orElse(null);
         }
-        Bounds par = area.screenToLocal(area.getVisibleParagraphBoundsOnScreen(0));
         if (par == null) {
             return null;
         }

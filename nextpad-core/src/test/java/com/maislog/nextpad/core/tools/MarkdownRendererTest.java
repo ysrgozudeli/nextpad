@@ -50,4 +50,13 @@ class MarkdownRendererTest {
         assertEquals("", renderer.toHtml(""));
         assertEquals("", renderer.toHtml(null));
     }
+
+    @Test
+    void marksBlocksWithTheirSourceLine() {
+        String html = renderer.toHtmlWithSourceLines("# Title\n\ntext\n\n- one\n- two\n\n```js\ncode\n```");
+        assertTrue(html.contains("<h1 data-line=\"0\" id=\"title\">") || html.contains("<h1 id=\"title\" data-line=\"0\">"), html);
+        assertTrue(html.contains("<p data-line=\"2\">text</p>"), html);
+        assertTrue(html.contains("<li data-line=\"5\">two</li>"), html);
+        assertTrue(html.contains("<pre data-line=\"7\">"), html);
+    }
 }

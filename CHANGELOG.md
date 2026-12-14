@@ -3,6 +3,26 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-14
+
+### Added
+- **Control characters are visible**: NUL, SOH, ESC, DEL and the other invisible control characters are shown as dark
+  badges with their name, like Notepad++. The file is not changed.
+- **Indent / unindent selections**: `Tab` indents every selected line, `Shift+Tab` unindents (the current line too
+  when nothing is selected). Each is one undo step and the selection follows the text.
+- **Show All Characters** (toolbar `¶` button or *View > Show All Characters*, remembered): spaces as dots, tabs as
+  lines, and line endings as `CR` `LF` (or `LF`) badges like Notepad++.
+- **Markdown files open with their preview**: opening a `.md` file shows the live preview next to it, and the two
+  scroll together: scrolling the editor scrolls the preview to the same place, and the other way around.
+- **Reopens your files**: the files that were open when you closed NextPad open again next time (the selected tab too).
+- **File > Recent Files**: the last 10 files, with *Clear Recent Files*. A file that no longer exists is removed.
+- **Open and Save As start in the right folder**: the current file's folder, otherwise the last folder you used.
+- Files passed on the command line (e.g. *Open with > NextPad*) are opened.
+
+### Fixed
+- Windows files (CRLF) were saved back with Unix line endings (LF) after editing; they now keep CRLF, and the status
+  bar shows the file's real line ending.
+
 ## [0.2.1] - 2026-12-14
 
 ### Added

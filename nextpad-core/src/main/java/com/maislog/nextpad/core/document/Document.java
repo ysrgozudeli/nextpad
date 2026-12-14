@@ -106,6 +106,24 @@ public class Document {
         return (int) content.lines().count();
     }
 
+    /**
+     * A document for text read from a file: remembers its line ending (CRLF if it has any) and keeps the
+     * content with plain LF line ends, the way the editor holds it. {@link #getContentForSave()} puts
+     * the original line ending back.
+     */
+    public static Document fromFileText(String text, Path filePath) {
+        String raw = Objects.requireNonNullElse(text, "");
+        Document document = new Document(raw.replace("\r\n", "\n"), filePath);
+        document.setLineEnding(LineEnding.detectFromContent(raw));
+        return document;
+    }
+
+    /** The content as it should be written to disk, with this document's line ending. */
+    public String getContentForSave() {
+        String text = content.replace("\r\n", "\n");
+        return lineEnding == LineEnding.CRLF ? text.replace("\n", "\r\n") : text;
+    }
+
     public enum LineEnding {
         LF("\n", "LF"),
         CRLF("\r\n", "CRLF");

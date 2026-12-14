@@ -13,18 +13,21 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.DoubleConsumer;
 import java.util.function.Supplier;
 
 /**
  * Live Markdown preview (GitHub-flavoured), rendered in a WebView. Relative images and links
  * resolve against the document's folder, ```mermaid blocks become diagrams, and clicked links
  * are handed to {@code linkOpener} instead of navigating the preview. Ctrl+scroll zooms.
+ * It scrolls along with the editor: {@link #scrollToLine} one way, {@link #setOnScrolled} the other.
  */
 public class MarkdownPreview extends WebPreview {
 
     private final MarkdownRenderer renderer = new MarkdownRenderer();
     private final Supplier<Path> documentPath;
     private final LinkBridge bridge; // kept in a field: the page only holds a weak reference
+    private double pendingLine = -1;
 
     /**
      * @param documentPath the file being previewed (null while unsaved); read on every render, so Save As is picked up
@@ -40,6 +43,26 @@ public class MarkdownPreview extends WebPreview {
     @Override
     protected void onPageLoaded() {
         ((JSObject) engine.executeScript("window")).setMember("nextpad", bridge);
+        if (pendingLine >= 0) {
+            engine.executeScript("syncLine = " + pendingLine); // applied by the first render
+        }
+    }
+
+    /** Scrolls the preview so this source line (0-based, may be fractional) is at the top. */
+    public void scrollToLine(double line) {
+        if (Double.isNaN(line) || line < 0) {
+            return;
+        }
+        if (!isPageLoaded()) {
+            pendingLine = line;
+            return;
+        }
+        engine.executeScript("scrollToLine(" + line + ")");
+    }
+
+    /** Called with the source line at the top whenever the user scrolls the preview. */
+    public void setOnScrolled(DoubleConsumer onScrolled) {
+        bridge.onScrolled = onScrolled;
     }
 
     @Override
@@ -47,7 +70,7 @@ public class MarkdownPreview extends WebPreview {
         Path path = documentPath.get();
         Path folder = path == null ? null : path.toAbsolutePath().getParent();
         String base = folder == null ? "" : folder.toUri().toString();
-        engine.executeScript("render(" + toJsString(renderer.toHtml(text)) + ", " + toJsString(base) + ")");
+        engine.executeScript("render(" + toJsString(renderer.toHtmlWithSourceLines(text)) + ", " + toJsString(base) + ")");
     }
 
     /** Called from the page's JavaScript. Must be public for the WebView to see it. */
@@ -58,6 +81,7 @@ public class MarkdownPreview extends WebPreview {
                 "svg", "image/svg+xml", "webp", "image/webp", "bmp", "image/bmp", "ico", "image/x-icon");
 
         private final Consumer<String> linkOpener;
+        private DoubleConsumer onScrolled;
         /** file URL -> (last modified, data URI), so re-renders while typing don't re-read images. */
         private final Map<String, Map.Entry<FileTime, String>> imageCache = new HashMap<>();
 
@@ -68,6 +92,16 @@ public class MarkdownPreview extends WebPreview {
         public void openLink(String url) {
             if (linkOpener != null && url != null && !url.isBlank()) {
                 linkOpener.accept(url);
+            }
+        }
+
+        public void previewScrolled(String line) {
+            if (onScrolled != null) {
+                try {
+                    onScrolled.accept(Double.parseDouble(line));
+                } catch (NumberFormatException ignored) {
+                    // not a number; nothing to follow
+                }
             }
         }
 
