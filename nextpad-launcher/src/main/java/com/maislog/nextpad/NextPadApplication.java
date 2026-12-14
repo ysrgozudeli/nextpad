@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import com.maislog.nextpad.ui.menu.AppMenuBar;
 import com.maislog.nextpad.ui.statusbar.StatusBar;
 import com.maislog.nextpad.ui.tabs.EditorTabPane;
+import com.maislog.nextpad.ui.annotate.ScreenAnnotator;
 import com.maislog.nextpad.ui.toolbar.AppToolBar;
 import javafx.application.Application;
 import javafx.scene.Scene;
@@ -50,6 +51,7 @@ public class NextPadApplication extends Application {
     private StatusBar statusBar;
     private AppMenuBar menuBar;
     private AppToolBar toolBar;
+    private ScreenAnnotator screenAnnotator;
     private Stage primaryStage;
     private PluginLoader pluginLoader;
     private FindBar findBar;
@@ -62,6 +64,7 @@ public class NextPadApplication extends Application {
     @Override
     public void start(Stage primaryStage) {
         this.primaryStage = primaryStage;
+        this.screenAnnotator = new ScreenAnnotator(primaryStage);
 
         // Initialize core components
         tabManager = new TabManager();
@@ -164,6 +167,7 @@ public class NextPadApplication extends Application {
         menuBar.getMenuItem("Tools", "Explain Cron").setOnAction(e -> explainCron());
         menuBar.getMenuItem("Tools", "Mermaid Preview").setOnAction(e -> toggleMermaidPreview());
         menuBar.getMenuItem("Tools", "Markdown Preview").setOnAction(e -> toggleMarkdownPreview());
+        menuBar.getMenuItem("Tools", "Draw on Screen").setOnAction(e -> screenAnnotator.toggle());
 
         // Help menu
         menuBar.getMenuItem("Help", "Check for Updates...").setOnAction(e -> checkForUpdates(true));
@@ -179,6 +183,7 @@ public class NextPadApplication extends Application {
         toolBar.getNewDrawingButton().setOnAction(e -> createNewDrawing());
         toolBar.getMermaidButton().setOnAction(e -> toggleMermaidPreview());
         toolBar.getMarkdownButton().setOnAction(e -> toggleMarkdownPreview());
+        toolBar.getDrawOnScreenButton().setOnAction(e -> screenAnnotator.toggle());
     }
 
     /** Tabs on top, with a find bar above them and a friendly empty state when nothing is open. */

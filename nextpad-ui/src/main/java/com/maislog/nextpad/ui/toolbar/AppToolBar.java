@@ -28,6 +28,7 @@ public class AppToolBar extends ToolBar {
     private Button newDrawingButton;
     private Button mermaidButton;
     private Button markdownButton;
+    private Button drawOnScreenButton;
 
     public AppToolBar() {
         createToolBar();
@@ -51,6 +52,7 @@ public class AppToolBar extends ToolBar {
         newDrawingButton = createIconButton(createDrawingIcon(), "New drawing (Ctrl+Shift+N)");
         mermaidButton = createIconButton(createMermaidIcon(), "Mermaid preview (Ctrl+Shift+M)");
         markdownButton = createIconButton(createMarkdownIcon(), "Markdown preview (Ctrl+Shift+V)");
+        drawOnScreenButton = createIconButton(createHighlighterIcon(), "Draw on screen: point at code with a pen or highlighter (Ctrl+Shift+H)");
 
         // Add spacing
         HBox spacer = new HBox();
@@ -66,6 +68,8 @@ public class AppToolBar extends ToolBar {
             newDrawingButton,
             mermaidButton,
             markdownButton,
+            new Separator(),
+            drawOnScreenButton,
             spacer
         );
     }
@@ -165,6 +169,16 @@ public class AppToolBar extends ToolBar {
     private static final String BUTTON_PRESSED =
         BUTTON_STYLE + "-fx-background-color: #cce4f7; -fx-border-color: #7eb4ea;";
 
+    /** A yellow highlighter over a marked stroke: "draw on screen". */
+    private StackPane createHighlighterIcon() {
+        Rectangle mark = new Rectangle(0, 13, 20, 6);
+        mark.setFill(Color.web("#ffd400"));
+        mark.setOpacity(0.65);
+        Polygon body = paint(new Polygon(4, 13, 13, 2, 19, 7, 10, 17), Color.web("#3c4652"), Color.web("#fff3a8"));
+        Polygon tip = paint(new Polygon(4, 13, 10, 17, 6, 19, 2, 17), Color.web("#3c4652"), Color.web("#ffd400"));
+        return icon(new Group(mark, body, tip));
+    }
+
     /** The Markdown mark: "M" and a down arrow in a rounded frame. */
     private StackPane createMarkdownIcon() {
         Color ink = Color.web("#3c4652");
@@ -227,6 +241,10 @@ public class AppToolBar extends ToolBar {
 
     public Button getMarkdownButton() {
         return markdownButton;
+    }
+
+    public Button getDrawOnScreenButton() {
+        return drawOnScreenButton;
     }
 
 }

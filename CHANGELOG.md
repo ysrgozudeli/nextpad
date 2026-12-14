@@ -6,6 +6,9 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Draw on Screen** (*Tools > Draw on Screen*, `Ctrl+Shift+H`, or the toolbar): draw over the whole screen to point at
+  code or text, with pen, highlighter, arrow and rectangle in five colours. A small toolbox has Undo, Clear and Done;
+  `Esc` brings the normal screen back. Nothing is saved.
 - **Checklists in the Tools menu**: *New Checklist* opens a tab ready for the first task, and *Toggle Checklist Item*
   (`Ctrl+Enter`) makes the feature discoverable.
 

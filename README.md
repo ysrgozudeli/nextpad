@@ -38,6 +38,8 @@ Column editing, find & replace, checklists, a JWT decoder, a cron explainer and 
 ### Developer tools (Tools menu)
 - **Decode JWT** (`Ctrl+Shift+J`): header and payload as JSON, readable `exp`/`iat`/`nbf` times and expiry status (the signature is not verified)
 - **Explain Cron** (`Ctrl+Shift+E`): plain-English description and the next 10 run times; supports 5-field crontab lines, Spring/Quartz 6-field expressions and `@daily`-style macros
+- **Draw on Screen** (`Ctrl+Shift+H`, or the highlighter on the toolbar): pen, highlighter, arrow and rectangle on a
+  transparent layer over the whole screen, to point at code while presenting. `Esc` brings the normal screen back.
 - **Mermaid Preview** (`Ctrl+Shift+M`): live diagram preview next to the text, works offline
 - **Markdown Preview** (`Ctrl+Shift+V`): live GitHub-style preview with tables, task lists, local images and
   ```` ```mermaid ```` diagrams; links open in your browser, links to local files open in a tab
@@ -115,6 +117,7 @@ Versions with a suffix (e.g. `1.0.0-beta.1`) are published as pre-releases.
 | Column selection | `Alt+drag`, `Alt+Shift+drag`, `Alt+Shift+arrows` |
 | Toggle checklist item | `Ctrl+Enter` |
 | Decode JWT / Explain Cron / Mermaid Preview / Markdown Preview | `Ctrl+Shift+J` / `Ctrl+Shift+E` / `Ctrl+Shift+M` / `Ctrl+Shift+V` |
+| Draw on Screen (then `P`/`H`/`A`/`R` tools, `1`-`5` colours, `Ctrl+Z` undo, `C` clear, `Esc` done) | `Ctrl+Shift+H` |
 | Zoom | `Ctrl+scroll`, `Ctrl+Plus`, `Ctrl+Minus`, `Ctrl+0` |
 
 ## Project structure
