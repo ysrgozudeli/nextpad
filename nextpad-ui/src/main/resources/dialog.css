@@ -80,3 +80,16 @@
     -fx-text-fill: #ffffff;
     -fx-font-size: 13px;
 }
+
+.np-toast-action {
+    -fx-background-color: transparent;
+    -fx-text-fill: #9cc2ff;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-padding: 0 0 0 6;
+    -fx-cursor: hand;
+}
+
+.np-toast-action:hover {
+    -fx-underline: true;
+}

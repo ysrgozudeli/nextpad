@@ -34,7 +34,10 @@ Column editing, find & replace, checklists, a JWT decoder, a cron explainer and 
 - **Show All Characters** (toolbar `¶` or *View*): spaces as dots, tabs as lines, line endings as `CR` `LF` badges
 - Windows (CRLF) files keep their line endings when saved; the status bar shows CRLF or LF
 - Markdown files (`.md`) open with the live preview next to them; editor and preview scroll together
-- Reopens the files you had open, *File > Recent Files*, and Open/Save As start in the current file's folder
+- Reopens your tabs exactly as you left them (cursor, scroll, preview), unsaved work included: closing never asks to save
+- Pinned tabs, *Reopen Closed Tab* (`Ctrl+Shift+T`), *File > Recent Files*; Open/Save As start in the current file's folder
+- Optional auto-close of tabs you haven't opened for a while (*Tools > Settings*, 90 days by default)
+- Settings live in `settings.json` (`%APPDATA%\NextPad`, `~/Library/Application Support/NextPad`, `~/.config/nextpad`); the portable zip keeps them next to `NextPad.exe`
 - **Column (rectangular) selection like Notepad++**: `Alt+drag`, `Alt+Shift+click/drag`, `Alt+Shift+arrows`; type, delete or paste on every line at once; works past the end of short lines
 - **Find & Replace** (`Ctrl+F`, `Ctrl+H`, `F3` / `Shift+F3`) with match case, whole word, regular expressions and a match counter; Replace All is a single undo step
 - **Checklists**: write Markdown tasks (`- [ ] task`); click the box or press `Ctrl+Enter` to tick it (or turn a plain line into a task), `Enter` continues the list, the status bar shows progress.

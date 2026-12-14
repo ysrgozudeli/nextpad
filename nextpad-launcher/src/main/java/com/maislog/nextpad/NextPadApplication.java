@@ -1,6 +1,5 @@
 package com.maislog.nextpad;
 
-import com.maislog.nextpad.core.config.RecentFiles;
 import com.maislog.nextpad.core.document.Document;
 import com.maislog.nextpad.core.drawing.DrawingData;
 import com.maislog.nextpad.core.tab.TabManager;
@@ -84,8 +83,19 @@ public class NextPadApplication extends Application {
         findBar = new FindBar(() -> tabPane.getActiveEditor());
         tabPane.setCloseGuard(this::confirmClose);
 
-        // Recent files (File > Recent Files)
-        recentFiles = RecentFiles.decode(prefs.get("files.recent", null), RECENT_FILES_MAX);
+        // Settings, last session, recent files (see SessionManager)
+        sessionManager = new SessionManager(primaryStage, tabPane, new SessionManager.Host() {
+            @Override
+            public javafx.scene.control.Tab openFileTab(File file) {
+                return openPath(file, false);
+            }
+
+            @Override
+            public javafx.scene.control.Tab openRestoredTab(Path path, String name, String content,
+                                                            Document.LineEnding lineEnding, boolean drawing) {
+                return openRestored(path, name, content, lineEnding, drawing);
+            }
+        });
         rebuildRecentFilesMenu();
 
         // Setup menu and toolbar actions
@@ -118,20 +128,23 @@ public class NextPadApplication extends Application {
 
         primaryStage.setScene(scene);
         // Closing the window asks about unsaved changes, like File > Exit.
+        // Unsaved work is backed up and comes back next time, so closing doesn't ask (like Notepad++).
         primaryStage.setOnCloseRequest(e -> {
-            if (confirmCloseAll()) {
-                saveSession();
-            } else {
+            if (!quitKeepingWork()) {
                 e.consume();
             }
         });
         installWindowTitleUpdates();
+        sessionManager.restoreWindow();
         primaryStage.show();
 
-        // Reopen the files of the last session (and any passed on the command line), or start empty.
-        if (!restoreSessionAndOpenArguments()) {
+        // Reopen the last session's tabs (and any files passed on the command line), or start empty.
+        boolean restored = sessionManager.restoreTabs();
+        boolean opened = openCommandLineFiles();
+        if (!restored && !opened) {
             createNewDocument();
         }
+        sessionManager.startBackgroundWork();
 
         // Load plugins
         loadPlugins();
@@ -148,6 +161,8 @@ public class NextPadApplication extends Application {
         menuBar.getMenuItem("File", "New").setOnAction(e -> createNewDocument());
         menuBar.getMenuItem("File", "New Drawing").setOnAction(e -> createNewDrawing());
         menuBar.getMenuItem("File", "Open").setOnAction(e -> openFile());
+        menuBar.getMenuItem("File", "Reopen Closed Tab").setOnAction(e -> reopenClosedTab());
+        menuBar.getMenuItem("Tools", "Settings").setOnAction(e -> showSettings());
         menuBar.getMenuItem("File", "Save").setOnAction(e -> saveFile());
         menuBar.getMenuItem("File", "Save As").setOnAction(e -> saveFileAs());
         menuBar.getMenuItem("File", "Close Tab").setOnAction(e -> closeCurrentTab());
@@ -201,11 +216,12 @@ public class NextPadApplication extends Application {
         // Show All Characters: toolbar button and View menu item stay in sync; the choice is remembered.
         var showAllButton = toolBar.getShowAllCharactersButton().selectedProperty();
         showAllButton.bindBidirectional(menuBar.getShowAllCharactersItem().selectedProperty());
-        showAllButton.set(prefs.getBoolean("view.showAllCharacters", false));
+        showAllButton.set(sessionManager.settings().showAllCharacters);
         tabPane.setShowAllCharacters(showAllButton.get());
         showAllButton.addListener((obs, was, show) -> {
             tabPane.setShowAllCharacters(show);
-            prefs.putBoolean("view.showAllCharacters", show);
+            sessionManager.settings().showAllCharacters = show;
+            sessionManager.saveSettings();
         });
     }
 
@@ -428,15 +444,23 @@ public class NextPadApplication extends Application {
         }
     }
 
-    /** Opens a file in a new tab (a drawing tab for .npdraw files). */
+    /** Opens a file in a new tab (a drawing tab for .npdraw files) and adds it to Recent Files. */
     private void openPath(File file) {
+        openPath(file, true);
+    }
+
+    /**
+     * Opens a file in a new tab (a drawing tab for .npdraw files), or shows its tab if it is open.
+     * Returns the tab, or null if it couldn't be opened.
+     */
+    private javafx.scene.control.Tab openPath(File file, boolean addToRecent) {
         // Already open? Show that tab instead of opening the file twice.
         for (var openTab : tabPane.getTabs()) {
             Document open = tabPane.getDocument(openTab);
             if (open != null && open.getFilePath() != null
                     && open.getFilePath().toAbsolutePath().normalize().equals(file.toPath().toAbsolutePath().normalize())) {
                 tabPane.getSelectionModel().select(openTab);
-                return;
+                return openTab;
             }
         }
         try {
@@ -449,12 +473,14 @@ public class NextPadApplication extends Application {
                     DrawingData.fromJson(content); // validate before opening a tab
                 } catch (IllegalArgumentException ex) {
                     AppDialog.error(primaryStage, "Can't open this drawing", ex.getMessage());
-                    return;
+                    return null;
                 }
                 tabManager.addDocument(doc);
-                tabPane.createDrawingTab(doc);
-                rememberFile(file);
-                return;
+                var drawingTab = tabPane.createDrawingTab(doc);
+                if (addToRecent) {
+                    rememberFile(file);
+                }
+                return drawingTab;
             }
 
             // Auto-detect language
@@ -470,25 +496,69 @@ public class NextPadApplication extends Application {
             if (isMarkdownFile(file.getName())) {
                 tabPane.togglePreview(EditorTabPane.PreviewKind.MARKDOWN); // Markdown opens with its preview
             }
-            rememberFile(file);
+            if (addToRecent) {
+                rememberFile(file);
+            }
+            return tab;
 
         } catch (IOException e) {
             AppDialog.error(primaryStage, "Couldn't open the file", e.getMessage());
+            return null;
         }
+    }
+
+    /** A tab with unsaved content brought back from a backup (see SessionManager). */
+    private javafx.scene.control.Tab openRestored(Path path, String name, String content,
+                                                  Document.LineEnding lineEnding, boolean drawing) {
+        Document doc = new Document(content, path);
+        doc.setLineEnding(lineEnding);
+        if (path == null && name != null) {
+            doc.setDisplayName(name);
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(Untitled|Drawing) (\\d+)").matcher(name);
+            if (m.matches()) { // new tabs continue the numbering instead of repeating a name
+                int n = Integer.parseInt(m.group(2));
+                if (m.group(1).equals("Untitled")) {
+                    untitledCounter = Math.max(untitledCounter, n);
+                } else {
+                    drawingCounter = Math.max(drawingCounter, n);
+                }
+            }
+        }
+        javafx.scene.control.Tab tab;
+        if (drawing) {
+            try {
+                DrawingData.fromJson(content);
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+            tabManager.addDocument(doc);
+            tab = tabPane.createDrawingTab(doc);
+        } else {
+            doc.setLanguage(path == null ? com.maislog.nextpad.core.document.Language.PLAIN_TEXT
+                    : com.maislog.nextpad.core.document.Language.detectFromExtension(path.getFileName().toString()));
+            tabManager.addDocument(doc);
+            tab = tabPane.createTab(doc);
+            CodeEditor editor = tabPane.getEditor(tab);
+            if (editor != null) {
+                attachStatusBarListeners(editor);
+            }
+        }
+        // A file's backup holds changes that were never saved; an untitled tab is unsaved by nature.
+        doc.setModified(path != null || !content.isEmpty());
+        tabPane.refreshAllTabTitles();
+        return tab;
     }
 
     // ------------------------------------------------------------------ recent files, last folder, session
 
-    private static final int RECENT_FILES_MAX = 10;
-    private RecentFiles recentFiles;
+    private SessionManager sessionManager;
 
     /** A file was opened or saved: put it on top of Recent Files and remember its folder. */
     private void rememberFile(File file) {
-        recentFiles.add(file.toPath());
-        prefs.put("files.recent", recentFiles.encode());
+        sessionManager.recentFiles().add(file.toPath());
         File folder = file.getAbsoluteFile().getParentFile();
         if (folder != null) {
-            prefs.put("files.lastFolder", folder.getPath());
+            sessionManager.session().lastFolder = folder.getPath();
         }
         rebuildRecentFilesMenu();
     }
@@ -505,14 +575,14 @@ public class NextPadApplication extends Application {
                 return folder;
             }
         }
-        String last = prefs.get("files.lastFolder", null);
+        String last = sessionManager.session().lastFolder;
         return last != null && new File(last).isDirectory() ? new File(last) : null;
     }
 
     private void rebuildRecentFilesMenu() {
         var menu = menuBar.getRecentFilesMenu();
         menu.getItems().clear();
-        List<Path> paths = recentFiles.list();
+        List<Path> paths = sessionManager.recentFiles().list();
         if (paths.isEmpty()) {
             MenuItem none = new MenuItem("No recent files");
             none.setDisable(true);
@@ -531,8 +601,7 @@ public class NextPadApplication extends Application {
         }
         MenuItem clear = new MenuItem("Clear Recent Files");
         clear.setOnAction(e -> {
-            recentFiles.clear();
-            prefs.remove("files.recent");
+            sessionManager.recentFiles().clear();
             rebuildRecentFilesMenu();
         });
         menu.getItems().addAll(new SeparatorMenuItem(), clear);
@@ -542,63 +611,38 @@ public class NextPadApplication extends Application {
         if (!Files.isRegularFile(path)) {
             AppDialog.warning(primaryStage, "File not found",
                     path + "\n\nIt may have been moved or deleted. It is removed from Recent Files.");
-            recentFiles.remove(path);
-            prefs.put("files.recent", recentFiles.encode());
+            sessionManager.recentFiles().remove(path);
             rebuildRecentFilesMenu();
             return;
         }
         openPath(path.toFile());
     }
 
-    /** Remembers which files are open (and which tab is selected), to reopen them next time. */
-    private void saveSession() {
-        RecentFiles session = new RecentFiles(Integer.MAX_VALUE);
-        var tabs = tabPane.getTabs();
-        for (int i = tabs.size() - 1; i >= 0; i--) { // added last-first, so the list ends up in tab order
-            Document doc = tabPane.getDocument(tabs.get(i));
-            if (doc != null && doc.getFilePath() != null) {
-                session.add(doc.getFilePath());
-            }
-        }
-        prefs.put("session.files", session.encode());
-        Document selected = tabPane.getDocument(tabPane.getSelectionModel().getSelectedItem());
-        if (selected != null && selected.getFilePath() != null) {
-            prefs.put("session.selected", selected.getFilePath().toAbsolutePath().normalize().toString());
-        } else {
-            prefs.remove("session.selected");
-        }
+    /**
+     * Quitting: unsaved work is backed up and the session saved, so nothing needs asking. If that
+     * fails (e.g. the disk is full), falls back to asking about each unsaved tab.
+     */
+    private boolean quitKeepingWork() {
+        return sessionManager.saveNow() || confirmCloseAll();
     }
 
-    /**
-     * Startup: reopens the files of the last session that still exist, then any files passed on the
-     * command line (e.g. "Open with NextPad"). Returns true if anything was opened.
-     */
-    private boolean restoreSessionAndOpenArguments() {
-        int before = tabPane.getTabs().size();
-        for (Path path : RecentFiles.decode(prefs.get("session.files", null), Integer.MAX_VALUE).list()) {
-            if (Files.isRegularFile(path)) {
-                openPath(path.toFile());
-            }
-        }
-        String selected = prefs.get("session.selected", null);
-        boolean fromArguments = false;
+    /** Files passed on the command line (e.g. "Open with NextPad"). Returns true if any opened. */
+    private boolean openCommandLineFiles() {
+        boolean opened = false;
         for (String argument : getParameters().getUnnamed()) {
             File file = new File(argument);
             if (file.isFile()) {
-                openPath(file); // selects its tab
-                fromArguments = true;
+                opened |= openPath(file, true) != null;
             }
         }
-        if (!fromArguments && selected != null) {
-            for (var tab : tabPane.getTabs()) {
-                Document doc = tabPane.getDocument(tab);
-                if (doc != null && doc.getFilePath() != null
-                        && doc.getFilePath().toAbsolutePath().normalize().toString().equals(selected)) {
-                    tabPane.getSelectionModel().select(tab);
-                }
-            }
+        return opened;
+    }
+
+    /** File > Reopen Closed Tab (Ctrl+Shift+T). */
+    private void reopenClosedTab() {
+        if (!sessionManager.reopenClosedTab()) {
+            Toast.info(primaryStage, "No closed tabs to reopen");
         }
-        return tabPane.getTabs().size() > before;
     }
 
     private void saveFile() {
@@ -724,8 +768,7 @@ public class NextPadApplication extends Application {
     }
 
     private void exit() {
-        if (confirmCloseAll()) {
-            saveSession();
+        if (quitKeepingWork()) {
             primaryStage.close();
         }
     }
@@ -791,6 +834,47 @@ public class NextPadApplication extends Application {
         }
     }
 
+    /** Tools > Settings (Ctrl+,): the few choices NextPad has, plus a link to the settings file. */
+    private void showSettings() {
+        var settings = sessionManager.settings();
+
+        javafx.scene.control.CheckBox autoClose = new javafx.scene.control.CheckBox("Close tabs I haven't opened for");
+        autoClose.setSelected(settings.autoCloseUnusedTabs);
+        javafx.scene.control.Spinner<Integer> days = new javafx.scene.control.Spinner<>(1, 3650, settings.autoCloseDays());
+        days.setEditable(true);
+        days.setPrefWidth(80);
+        days.disableProperty().bind(autoClose.selectedProperty().not());
+        javafx.scene.layout.HBox autoCloseRow = new javafx.scene.layout.HBox(8, autoClose, days, new Label("days"));
+        autoCloseRow.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        Label autoCloseNote = new Label("Only saved files close. Unsaved, untitled and pinned tabs stay open, "
+                + "and closed tabs come back with Ctrl+Shift+T.");
+        autoCloseNote.setWrapText(true);
+        autoCloseNote.setStyle("-fx-text-fill: #6b7280; -fx-font-size: 12px;");
+
+        javafx.scene.control.CheckBox showAll = new javafx.scene.control.CheckBox("Show all characters (spaces, tabs, line endings)");
+        showAll.setSelected(toolBar.getShowAllCharactersButton().isSelected());
+
+        javafx.scene.control.Hyperlink folder = new javafx.scene.control.Hyperlink("Open settings folder");
+        folder.setOnAction(e -> getHostServices().showDocument(sessionManager.settingsFolder().toUri().toString()));
+
+        VBox content = new VBox(10, autoCloseRow, autoCloseNote, showAll, folder);
+        content.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+
+        String choice = AppDialog.show(primaryStage, AppDialog.Kind.INFO, null, "Settings", null, content,
+                java.util.List.of(new AppDialog.Choice("cancel", "Cancel", AppDialog.ButtonStyle.SECONDARY),
+                        new AppDialog.Choice("save", "Save", AppDialog.ButtonStyle.PRIMARY)),
+                "save", "cancel");
+        if (!"save".equals(choice)) {
+            return;
+        }
+        days.increment(0); // commit a typed-in number
+        settings.autoCloseUnusedTabs = autoClose.isSelected();
+        settings.autoCloseAfterDays = days.getValue();
+        sessionManager.saveSettings();
+        toolBar.getShowAllCharactersButton().setSelected(showAll.isSelected()); // saves itself
+        sessionManager.autoCloseUnusedTabs(); // apply right away
+    }
+
     private void showAbout() {
         javafx.scene.Node icon;
         InputStream iconStream = getClass().getResourceAsStream("/nextpad_icon.png");
@@ -826,8 +910,7 @@ public class NextPadApplication extends Application {
     // ------------------------------------------------------------------ updates
 
     private static final long UPDATE_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000;
-    private final java.util.prefs.Preferences prefs =
-            java.util.prefs.Preferences.userNodeForPackage(NextPadApplication.class);
+
 
     /**
      * Looks for a newer release on GitHub. Automatic checks run at most once a day, stay silent
@@ -836,7 +919,7 @@ public class NextPadApplication extends Application {
     private void checkForUpdates(boolean userInitiated) {
         Version current = Version.current();
         if (!userInitiated) {
-            long lastCheck = prefs.getLong("update.lastCheck", 0);
+            long lastCheck = sessionManager.session().updateLastCheck;
             if (current.isPreRelease() || System.currentTimeMillis() - lastCheck < UPDATE_CHECK_INTERVAL_MS) {
                 return;
             }
@@ -861,8 +944,8 @@ public class NextPadApplication extends Application {
                         }
                         return;
                     }
-                    prefs.putLong("update.lastCheck", System.currentTimeMillis());
-                    boolean skipped = release.version().toString().equals(prefs.get("update.skipVersion", ""));
+                    sessionManager.session().updateLastCheck = System.currentTimeMillis();
+                    boolean skipped = release.version().toString().equals(sessionManager.session().updateSkipVersion);
                     if (UpdateChecker.isNewer(release, current) && (userInitiated || !skipped)) {
                         offerUpdate(release, current);
                     } else if (userInitiated) {
@@ -888,7 +971,7 @@ public class NextPadApplication extends Application {
             case "download" -> getHostServices().showDocument(UpdateChecker.installerForThisComputer(release)
                     .map(UpdateChecker.Asset::downloadUrl)
                     .orElse(release.pageUrl())); // no installer for this platform: open the release page
-            case "skip" -> prefs.put("update.skipVersion", release.version().toString());
+            case "skip" -> sessionManager.session().updateSkipVersion = release.version().toString();
             default -> { }
         }
     }

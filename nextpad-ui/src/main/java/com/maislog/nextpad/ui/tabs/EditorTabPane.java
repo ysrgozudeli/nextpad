@@ -30,6 +30,10 @@ public class EditorTabPane extends TabPane {
     private java.util.function.Predicate<Tab> closeGuard = tab -> true;
     /** Opens links clicked in a Markdown preview. */
     private Consumer<String> linkOpener = url -> { };
+    /** When each tab was last on screen (epoch millis); used to auto-close tabs nobody looks at. */
+    private final Map<Tab, Long> lastViewed = new HashMap<>();
+    private final java.util.Set<Tab> pinned = new java.util.HashSet<>();
+    private Consumer<Tab> onTabClosed = tab -> { };
 
     /** The kinds of live preview a text tab can show next to its editor. */
     public enum PreviewKind { MERMAID, MARKDOWN }
@@ -89,7 +93,12 @@ public class EditorTabPane extends TabPane {
         // Put the cursor in the editor whenever a tab becomes active (new file, open, switch),
         // so the user can type or paste immediately without clicking into it.
         getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> {
+            long now = System.currentTimeMillis();
+            if (oldTab != null && getTabs().contains(oldTab)) {
+                lastViewed.put(oldTab, now); // looked at until now
+            }
             if (newTab != null) {
+                lastViewed.put(newTab, now);
                 focusEditor(newTab);
             }
         });
@@ -157,26 +166,35 @@ public class EditorTabPane extends TabPane {
     }
 
     private void installCloseHandler(Tab tab, Document document) {
+        lastViewed.put(tab, System.currentTimeMillis());
         // The tab's close button asks the guard first (unsaved changes); cleanup happens in releaseTab.
         tab.setOnCloseRequest(event -> {
             if (!closeGuard.test(tab)) {
                 event.consume();
+            } else {
+                onTabClosed.accept(tab);
             }
         });
 
         // Right-click menu on the tab, like Notepad++ / VS Code.
         javafx.scene.control.MenuItem close = new javafx.scene.control.MenuItem("Close");
         close.setOnAction(e -> closeTab(tab));
+        // "Close Others / to the Right / All" leave pinned tabs open, as browsers and VS Code do.
         javafx.scene.control.MenuItem closeOthers = new javafx.scene.control.MenuItem("Close Others");
-        closeOthers.setOnAction(e -> closeTabs(getTabs().stream().filter(t -> t != tab).toList()));
+        closeOthers.setOnAction(e -> closeTabs(getTabs().stream().filter(t -> t != tab && !isPinned(t)).toList()));
         javafx.scene.control.MenuItem closeRight = new javafx.scene.control.MenuItem("Close Tabs to the Right");
-        closeRight.setOnAction(e -> closeTabs(getTabs().subList(getTabs().indexOf(tab) + 1, getTabs().size())));
+        closeRight.setOnAction(e -> closeTabs(getTabs().subList(getTabs().indexOf(tab) + 1, getTabs().size())
+                .stream().filter(t -> !isPinned(t)).toList()));
         javafx.scene.control.MenuItem closeAll = new javafx.scene.control.MenuItem("Close All");
-        closeAll.setOnAction(e -> closeTabs(getTabs()));
+        closeAll.setOnAction(e -> closeTabs(getTabs().stream().filter(t -> !isPinned(t)).toList()));
+        javafx.scene.control.MenuItem pin = new javafx.scene.control.MenuItem("Pin Tab");
+        pin.setOnAction(e -> setPinned(tab, !isPinned(tab)));
         javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu(
+                pin, new javafx.scene.control.SeparatorMenuItem(),
                 close, closeOthers, closeRight, new javafx.scene.control.SeparatorMenuItem(), closeAll);
         menu.setOnShowing(e -> {
             int index = getTabs().indexOf(tab);
+            pin.setText(isPinned(tab) ? "Unpin Tab" : "Pin Tab");
             closeOthers.setDisable(getTabs().size() < 2);
             closeRight.setDisable(index < 0 || index == getTabs().size() - 1);
         });
@@ -215,6 +233,8 @@ public class EditorTabPane extends TabPane {
         }
         editorMap.remove(tab);
         drawingMap.remove(tab);
+        lastViewed.remove(tab);
+        pinned.remove(tab);
     }
 
     /**
@@ -233,8 +253,86 @@ public class EditorTabPane extends TabPane {
         if (tab == null || !closeGuard.test(tab)) {
             return false;
         }
+        onTabClosed.accept(tab);
         getTabs().remove(tab);
         return true;
+    }
+
+    /** Called for every tab the user (or auto-close) closes, before it goes; not when the app quits. */
+    public void setOnTabClosed(Consumer<Tab> onTabClosed) {
+        this.onTabClosed = onTabClosed == null ? tab -> { } : onTabClosed;
+    }
+
+    // ------------------------------------------------------------------ pinning, view times
+
+    public boolean isPinned(Tab tab) {
+        return pinned.contains(tab);
+    }
+
+    /**
+     * A pinned tab moves to the front (after other pinned tabs), loses its close button and is left open by
+     * "Close Others/All" and by auto-close. Ctrl+W still closes it.
+     */
+    public void setPinned(Tab tab, boolean pin) {
+        if (pin == isPinned(tab) || !getTabs().contains(tab)) {
+            return;
+        }
+        boolean wasSelected = getSelectionModel().getSelectedItem() == tab;
+        if (pin) {
+            pinned.add(tab);
+        } else {
+            pinned.remove(tab);
+        }
+        tab.setClosable(!pin);
+        tab.setGraphic(pin ? pinIcon() : null);
+        // Pinned tabs first, keeping the order within each group.
+        List<Tab> order = new java.util.ArrayList<>(getTabs());
+        order.sort(java.util.Comparator.comparing(t -> !isPinned(t))); // stable sort
+        if (!order.equals(getTabs())) {
+            getTabs().setAll(order); // removed and re-added in one go: not a close (see the tabs listener)
+        }
+        if (wasSelected) {
+            getSelectionModel().select(tab);
+        }
+    }
+
+    private static javafx.scene.Node pinIcon() {
+        javafx.scene.shape.SVGPath pin = new javafx.scene.shape.SVGPath();
+        pin.setContent("M4 1 H10 L9 2 V6 L11 8 V9 H7.5 V13 L7 14 L6.5 13 V9 H3 V8 L5 6 V2 Z");
+        pin.setFill(javafx.scene.paint.Color.web("#5a6470"));
+        pin.setScaleX(0.85);
+        pin.setScaleY(0.85);
+        return pin;
+    }
+
+    /** When the tab was last on screen (epoch millis); now for the selected tab. */
+    public long getLastViewed(Tab tab) {
+        if (tab == getSelectionModel().getSelectedItem()) {
+            return System.currentTimeMillis();
+        }
+        return lastViewed.getOrDefault(tab, System.currentTimeMillis());
+    }
+
+    /** Restores a remembered view time (from the last session). */
+    public void setLastViewed(Tab tab, long millis) {
+        if (millis > 0) {
+            lastViewed.put(tab, millis);
+        }
+    }
+
+    /** The preview open next to a tab's editor, or null. */
+    public PreviewKind getPreviewKind(Tab tab) {
+        OpenPreview open = previews.get(tab);
+        return open == null ? null : open.kind();
+    }
+
+    /** Shows the given preview next to the tab's editor, or none (null). The tab must be selected. */
+    public void setPreview(Tab tab, PreviewKind kind) {
+        PreviewKind current = getPreviewKind(tab);
+        if (current == kind || getSelectionModel().getSelectedItem() != tab) {
+            return;
+        }
+        togglePreview(kind != null ? kind : current); // swaps, opens, or closes the current one
     }
 
     /**

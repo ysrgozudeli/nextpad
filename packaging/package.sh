@@ -123,6 +123,12 @@ elif [[ "$TYPE" == "portable" ]]; then
   # A zip that runs without installing (e.g. on locked-down VDIs): unzip and start NextPad(.exe).
   ZIP="NextPad-${VERSION}-${LABEL}-portable.zip"
   rm -f "$OUT/$ZIP"
+  # The marker makes NextPad keep its settings in a "settings" folder next to the program (see AppPaths).
+  for APP_DIR in "$OUT"/tmp/NextPad*/; do
+    printf '%s\r\n' "NextPad keeps its settings, open tabs and unsaved work in the \"settings\" folder next to" \
+      "NextPad.exe while this file is here, so everything travels with this folder." \
+      "Delete this file to keep them in your user profile (%APPDATA%\\NextPad) instead." > "$APP_DIR/portable.txt"
+  done
   (cd "$OUT/tmp" && if command -v zip >/dev/null; then zip -qr "../$ZIP" NextPad*;      else powershell -NoProfile -Command "Compress-Archive -Path 'NextPad*' -DestinationPath '../$ZIP'"; fi)
 else
   mv "$OUT"/tmp/*."$TYPE" "$OUT/NextPad-${VERSION}-${LABEL}.${TYPE}"

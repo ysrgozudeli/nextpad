@@ -455,6 +455,14 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
         lineEndMarks.setEnabled(show);
     }
 
+    /** Sets the font size (zoom), e.g. when restoring a session. */
+    public void setFontSize(double size) {
+        if (size >= MIN_FONT_SIZE && size <= MAX_FONT_SIZE && size != fontSize) {
+            fontSize = size;
+            updateFontSize();
+        }
+    }
+
     /** Gets the current font size. */
     public double getFontSize() {
         return fontSize;

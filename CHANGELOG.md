@@ -3,6 +3,23 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-14
+
+### Added
+- **Never lose unsaved work**: unsaved changes and untitled tabs are backed up every few seconds and come back
+  when NextPad starts again, so closing NextPad no longer asks to save (like Notepad++). Files on disk are only
+  written when you save.
+- **Everything as you left it**: each tab reopens with its cursor, scroll position, zoom and preview, plus the
+  window size and position.
+- **Pinned tabs** (right-click a tab > *Pin Tab*): pinned tabs move to the front, have no close button and are
+  left open by *Close Others/All* and by auto-close.
+- **Reopen Closed Tab** (*File* menu, `Ctrl+Shift+T`).
+- **Auto-close unused tabs** (*Tools > Settings*, off by default, 90 days once enabled): closes saved tabs you
+  haven't opened for that long. Unsaved, untitled and pinned tabs stay; an *Undo* button brings them back.
+- **Settings in a real folder**: `settings.json` (your choices, safe to edit) and `session.json` in
+  `%APPDATA%\NextPad` (Windows), `~/Library/Application Support/NextPad` (macOS) or `~/.config/nextpad` (Linux).
+  The portable zip keeps them in a `settings` folder next to `NextPad.exe`. Earlier settings are moved over.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

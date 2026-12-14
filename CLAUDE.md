@@ -20,7 +20,8 @@ nextpad-ui/        # JavaFX UI
   preview/         # MermaidPreview (WebView + bundled mermaid in resources/mermaid), MarkdownPreview (scroll sync via
                    # data-line attributes from MarkdownRenderer.toHtmlWithSourceLines)
   toolbar/, menu/, statusbar/
-nextpad-launcher/  # NextPadApplication (wires everything), Launcher (main class for packaged apps)
+nextpad-launcher/  # NextPadApplication (wires everything), SessionManager (session/backups/auto-close),
+                   # Launcher (main class for packaged apps)
 packaging/         # package.sh (jpackage), icons, linux-resources (.desktop with StartupWMClass)
 ```
 
@@ -59,6 +60,9 @@ UI behaviour has no automated tests in the repo; verify UI changes by driving th
 - Commits use the GitHub noreply address (repo-local git config); never commit with a personal email.
 
 ## Pitfalls
+
+- Settings/session live in `AppPaths.configDir()` (settings.json, session.json, backup/), not java.util.prefs.
+  Run test instances with `-Dnextpad.configDir=<scratch dir>` so they never touch the user's real session.
 
 - Use `CodeEditor.visibleLineRange()` + `getParagraphBoundsOnScreen(line)` for overlays: `getVisibleParagraphs()`
   goes stale after the editor is re-parented (e.g. into the preview split).

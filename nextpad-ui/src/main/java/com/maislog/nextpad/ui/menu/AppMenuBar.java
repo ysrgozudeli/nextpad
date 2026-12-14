@@ -27,6 +27,7 @@ public class AppMenuBar extends MenuBar {
         MenuItem saveItem = createMenuItem("Save", "Ctrl+S");
         MenuItem saveAsItem = createMenuItem("Save As", "Ctrl+Shift+S");
         MenuItem closeItem = createMenuItem("Close Tab", "Ctrl+W");
+        MenuItem reopenClosedItem = createMenuItem("Reopen Closed Tab", "Shortcut+Shift+T");
         MenuItem exitItem = createMenuItem("Exit", "Alt+F4");
 
         recentFilesMenu = new Menu("Recent Files"); // filled by the application
@@ -36,7 +37,7 @@ public class AppMenuBar extends MenuBar {
                 new SeparatorMenuItem(),
                 saveItem, saveAsItem,
                 new SeparatorMenuItem(),
-                closeItem,
+                closeItem, reopenClosedItem,
                 new SeparatorMenuItem(),
                 exitItem
         );
