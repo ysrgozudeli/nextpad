@@ -1,0 +1,222 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<base id="base">
+<style>
+  html, body { margin: 0; background: #ffffff; }
+  body {
+    font-family: "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif;
+    font-size: 14px; line-height: 1.55; color: #1f2328;
+  }
+  #empty { color: #888888; padding: 16px; font-size: 13px; }
+  #out { padding: 12px 24px 32px; max-width: 980px; }
+  #out > :first-child { margin-top: 0; }
+
+  h1, h2, h3, h4, h5, h6 { margin: 22px 0 12px; font-weight: 600; line-height: 1.25; }
+  h1 { font-size: 1.9em; padding-bottom: .3em; border-bottom: 1px solid #d8dee4; }
+  h2 { font-size: 1.45em; padding-bottom: .3em; border-bottom: 1px solid #d8dee4; }
+  h3 { font-size: 1.2em; }
+  h4 { font-size: 1em; }
+  h5 { font-size: .9em; }
+  h6 { font-size: .85em; color: #59636e; }
+  p, ul, ol, blockquote, table, pre, details { margin: 0 0 14px; }
+  ul, ol { padding-left: 2em; }
+  li + li { margin-top: .25em; }
+  li > p { margin: 0; }
+  ul.contains-task-list, li.task-list-item { list-style: none; }
+  ul.contains-task-list { padding-left: 1.2em; }
+  li.task-list-item input { margin: 0 .4em .2em -1.2em; vertical-align: middle; }
+  a { color: #0969da; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  hr { height: 2px; border: 0; background: #d8dee4; margin: 22px 0; }
+  blockquote { margin-left: 0; padding: 0 1em; color: #59636e; border-left: .25em solid #d0d7de; }
+  img { max-width: 100%; }
+
+  code, pre { font-family: Consolas, "Cascadia Mono", Menlo, monospace; font-size: 12.5px; }
+  code { background: #eff1f3; padding: .15em .35em; border-radius: 4px; }
+  pre { background: #f6f8fa; padding: 12px 14px; border-radius: 6px; overflow: auto; line-height: 1.45; }
+  pre code { background: none; padding: 0; border-radius: 0; }
+
+  table { border-collapse: collapse; display: block; overflow: auto; }
+  th, td { border: 1px solid #d0d7de; padding: 5px 12px; }
+  th { font-weight: 600; background: #f6f8fa; }
+  tr:nth-child(2n) td { background: #f9fafb; }
+
+  .mermaid-diagram { margin: 0 0 14px; }
+  .mermaid-error {
+    background: #fdecea; color: #a1260d; border: 1px solid #f5c2c0; border-radius: 6px;
+    padding: 6px 10px; font: 12px Consolas, monospace; white-space: pre-wrap;
+  }
+</style>
+</head>
+<body>
+<div id="empty">Type some Markdown in the editor, e.g.<br><br><code># Title</code><br><code>Some **bold** text and a [link](https://example.com).</code></div>
+<div id="out"></div>
+<script>
+  // Captured before <base> points at the document's folder, so our own files still resolve.
+  var mermaidUrl = new URL('../mermaid/mermaid.min.js', document.baseURI).href;
+  var mermaidState = 'none'; // none | loading | ready | failed
+  var diagramCache = {};     // mermaid source -> rendered SVG, so unchanged diagrams don't flicker
+  var diagramSeq = 0;
+  var renderSeq = 0;
+
+  // Raw HTML in Markdown is allowed (READMEs use it), but nothing in it may run code or
+  // navigate the preview. Parsed in an inert document, so nothing loads or runs while cleaning.
+  var BLOCKED = 'script, iframe, frame, frameset, object, embed, applet, form, meta, link, base';
+  function sanitize(html) {
+    var doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html');
+    var bad = doc.body.querySelectorAll(BLOCKED);
+    for (var i = 0; i < bad.length; i++) bad[i].parentNode.removeChild(bad[i]);
+    var all = doc.body.querySelectorAll('*');
+    for (var j = 0; j < all.length; j++) {
+      var el = all[j];
+      for (var k = el.attributes.length - 1; k >= 0; k--) {
+        var name = el.attributes[k].name.toLowerCase();
+        var value = el.attributes[k].value.replace(/[\s\u0000-\u001f]/g, '').toLowerCase();
+        if (name.indexOf('on') === 0
+            || ((name === 'href' || name === 'src' || name === 'xlink:href' || name === 'action'
+                 || name === 'formaction' || name === 'srcdoc')
+                && (value.indexOf('javascript:') === 0 || value.indexOf('vbscript:') === 0
+                    || name === 'srcdoc'))) {
+          el.removeAttribute(el.attributes[k].name);
+        }
+      }
+    }
+    return doc.body.innerHTML;
+  }
+
+  // Called from Java: the rendered Markdown HTML and the document's folder (or '' if unsaved).
+  function render(html, baseHref) {
+    document.getElementById('base').href = baseHref || document.URL;
+    var empty = !html || !html.trim();
+    document.getElementById('empty').style.display = empty ? 'block' : 'none';
+    var out = document.getElementById('out');
+    out.innerHTML = empty ? '' : sanitize(html);
+    inlineLocalImages(out, baseHref);
+    // Task list items ("- [ ] todo") get no class from the renderer; tag them so they lose their bullets.
+    var boxes = out.querySelectorAll('li > input[type=checkbox]:first-child');
+    for (var i = 0; i < boxes.length; i++) {
+      boxes[i].parentNode.className += ' task-list-item';
+      boxes[i].parentNode.parentNode.className += ' contains-task-list';
+    }
+    renderSeq++;
+    renderDiagrams();
+  }
+
+  // The page itself comes from inside the app's jar, and WebKit won't let it load file: images.
+  // So local images (relative to the document, or file: URLs) are read by Java and inlined.
+  function inlineLocalImages(root, baseHref) {
+    if (!window.nextpad) return;
+    var imgs = root.querySelectorAll('img[src]');
+    for (var i = 0; i < imgs.length; i++) {
+      var src = imgs[i].getAttribute('src');
+      if (/^(https?|data):/i.test(src)) continue;
+      var url;
+      try { url = new URL(src, baseHref || undefined).href; } catch (e) { continue; }
+      if (url.indexOf('file:') !== 0) continue;
+      var data = window.nextpad.imageData(url);
+      if (data) imgs[i].setAttribute('src', data);
+    }
+  }
+
+  function renderDiagrams() {
+    var blocks = document.querySelectorAll('#out pre > code.language-mermaid');
+    if (!blocks.length) return;
+    var pending = [];
+    for (var i = 0; i < blocks.length; i++) {
+      var pre = blocks[i].parentNode;
+      var source = blocks[i].textContent;
+      var box = document.createElement('div');
+      box.className = 'mermaid-diagram';
+      pre.parentNode.replaceChild(box, pre);
+      if (diagramCache[source]) {
+        box.innerHTML = diagramCache[source];
+      } else {
+        box.appendChild(pre); // show the source until the diagram is ready
+        pending.push({ box: box, source: source });
+      }
+    }
+    fitDiagrams();
+    if (!pending.length) return;
+    withMermaid(function () {
+      var seq = renderSeq;
+      pending.forEach(function (p) {
+        var id = 'nextpad-md-diagram-' + (++diagramSeq);
+        mermaid.render(id, p.source).then(function (result) {
+          diagramCache[p.source] = result.svg;
+          if (seq !== renderSeq) return; // a newer render replaced this page
+          p.box.innerHTML = result.svg;
+          fitDiagrams();
+        }).catch(function (e) {
+          var leftover = document.getElementById('d' + id);
+          if (leftover) leftover.parentNode.removeChild(leftover);
+          if (seq !== renderSeq) return;
+          var err = document.createElement('div');
+          err.className = 'mermaid-error';
+          var message = (e && e.message) ? e.message : String(e);
+          err.textContent = 'Mermaid: ' + (message.length > 300 ? message.substring(0, 300) + '...' : message);
+          p.box.insertBefore(err, p.box.firstChild);
+        });
+      });
+    });
+  }
+
+  // mermaid.js is large, so it is only loaded once a document actually has a diagram.
+  var mermaidWaiting = [];
+  function withMermaid(callback) {
+    if (mermaidState === 'ready') { callback(); return; }
+    if (mermaidState === 'failed') return;
+    mermaidWaiting.push(callback);
+    if (mermaidState === 'loading') return;
+    mermaidState = 'loading';
+    var script = document.createElement('script');
+    script.src = mermaidUrl;
+    script.onload = function () {
+      try {
+        mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true });
+        mermaidState = 'ready';
+      } catch (e) {
+        mermaidState = 'failed';
+      }
+      var waiting = mermaidWaiting; mermaidWaiting = [];
+      if (mermaidState === 'ready') waiting.forEach(function (cb) { cb(); });
+    };
+    script.onerror = function () { mermaidState = 'failed'; };
+    document.head.appendChild(script);
+  }
+
+  // JavaFX's WebKit lays out width="100%" SVGs badly: give each diagram its natural size,
+  // shrunk (never enlarged) to fit the pane.
+  function fitDiagrams() {
+    var svgs = document.querySelectorAll('#out .mermaid-diagram svg');
+    var available = Math.max(50, document.getElementById('out').clientWidth - 48); // #out padding
+    for (var i = 0; i < svgs.length; i++) {
+      var svg = svgs[i];
+      if (!svg.viewBox || !svg.viewBox.baseVal || !svg.viewBox.baseVal.width) continue;
+      var vb = svg.viewBox.baseVal;
+      var scale = Math.min(1, available / vb.width);
+      svg.setAttribute('width', vb.width * scale);
+      svg.setAttribute('height', vb.height * scale);
+      svg.style.maxWidth = 'none';
+    }
+  }
+  window.addEventListener('resize', fitDiagrams);
+
+  // Links never navigate the preview: #anchors scroll, everything else goes to Java.
+  document.addEventListener('click', function (e) {
+    var a = e.target;
+    while (a && a.tagName !== 'A') a = a.parentNode;
+    if (!a || !a.getAttribute('href')) return;
+    e.preventDefault();
+    var href = a.getAttribute('href');
+    if (href.charAt(0) === '#') {
+      var target = document.getElementById(decodeURIComponent(href.substring(1)));
+      if (target) target.scrollIntoView();
+      return;
+    }
+    if (window.nextpad) window.nextpad.openLink(a.href);
+  });
+</script>
+</body>
+</html>

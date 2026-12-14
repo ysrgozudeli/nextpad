@@ -71,6 +71,7 @@ public class NextPadApplication extends Application {
         menuBar = new AppMenuBar();
         toolBar = new AppToolBar();
         tabPane = new EditorTabPane(tabManager);
+        tabPane.setLinkOpener(this::openPreviewLink);
         statusBar = new StatusBar();
         findBar = new FindBar(() -> tabPane.getActiveEditor());
         tabPane.setCloseGuard(this::confirmClose);
@@ -160,6 +161,7 @@ public class NextPadApplication extends Application {
         menuBar.getMenuItem("Tools", "Decode JWT").setOnAction(e -> decodeJwt());
         menuBar.getMenuItem("Tools", "Explain Cron").setOnAction(e -> explainCron());
         menuBar.getMenuItem("Tools", "Mermaid Preview").setOnAction(e -> toggleMermaidPreview());
+        menuBar.getMenuItem("Tools", "Markdown Preview").setOnAction(e -> toggleMarkdownPreview());
 
         // Help menu
         menuBar.getMenuItem("Help", "Check for Updates...").setOnAction(e -> checkForUpdates(true));
@@ -174,6 +176,7 @@ public class NextPadApplication extends Application {
         toolBar.getSaveAllButton().setOnAction(e -> saveAllFiles());
         toolBar.getNewDrawingButton().setOnAction(e -> createNewDrawing());
         toolBar.getMermaidButton().setOnAction(e -> toggleMermaidPreview());
+        toolBar.getMarkdownButton().setOnAction(e -> toggleMarkdownPreview());
     }
 
     /** Tabs on top, with a find bar above them and a friendly empty state when nothing is open. */
@@ -286,8 +289,49 @@ public class NextPadApplication extends Application {
             AppDialog.info(primaryStage, "Mermaid preview needs a text tab",
                     "Open or create a text tab with a Mermaid diagram, then press Ctrl+Shift+M.");
         } else {
-            tabPane.toggleMermaidPreview();
+            tabPane.togglePreview(EditorTabPane.PreviewKind.MERMAID);
         }
+    }
+
+    private void toggleMarkdownPreview() {
+        if (tabPane.getActiveEditor() == null) {
+            AppDialog.info(primaryStage, "Markdown preview needs a text tab",
+                    "Open or create a text tab with Markdown, then press Ctrl+Shift+V.");
+        } else {
+            tabPane.togglePreview(EditorTabPane.PreviewKind.MARKDOWN);
+        }
+    }
+
+    /**
+     * A link clicked in the Markdown preview: local files open in a tab, web and mail links in the
+     * system's default app. Deferred, because it may show a dialog and the click comes from inside the WebView.
+     */
+    private void openPreviewLink(String url) {
+        javafx.application.Platform.runLater(() -> {
+            try {
+                java.net.URI uri = java.net.URI.create(url);
+                String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
+                switch (scheme) {
+                    case "http", "https", "mailto" -> getHostServices().showDocument(url);
+                    case "file" -> {
+                        java.nio.file.Path path = java.nio.file.Path.of(
+                                new java.net.URI(uri.getScheme(), uri.getSchemeSpecificPart(), null));
+                        if (Files.isRegularFile(path)) {
+                            openPath(path.toFile());
+                        } else if (Files.isDirectory(path)) {
+                            getHostServices().showDocument(path.toUri().toString());
+                        } else {
+                            AppDialog.warning(primaryStage, "Link target not found",
+                                    "There is no file at " + path + ".");
+                        }
+                    }
+                    default -> AppDialog.info(primaryStage, "Link not opened",
+                            "NextPad only opens web, mail and file links from the preview:\n" + url);
+                }
+            } catch (IllegalArgumentException | java.net.URISyntaxException ex) {
+                AppDialog.warning(primaryStage, "Link not opened", "This link is not a valid address:\n" + url);
+            }
+        });
     }
 
     private int drawingCounter = 0;
@@ -322,37 +366,51 @@ public class NextPadApplication extends Application {
         File file = fileChooser.showOpenDialog(primaryStage);
 
         if (file != null) {
-            try {
-                String content = Files.readString(file.toPath(), StandardCharsets.UTF_8);
-                Document doc = new Document(content, file.toPath());
-                doc.setModified(false);
+            openPath(file);
+        }
+    }
 
-                if (DrawingData.isDrawingFile(file.getName())) {
-                    try {
-                        DrawingData.fromJson(content); // validate before opening a tab
-                    } catch (IllegalArgumentException ex) {
-                        AppDialog.error(primaryStage, "Can't open this drawing", ex.getMessage());
-                        return;
-                    }
-                    tabManager.addDocument(doc);
-                    tabPane.createDrawingTab(doc);
+    /** Opens a file in a new tab (a drawing tab for .npdraw files). */
+    private void openPath(File file) {
+        // Already open? Show that tab instead of opening the file twice.
+        for (var openTab : tabPane.getTabs()) {
+            Document open = tabPane.getDocument(openTab);
+            if (open != null && open.getFilePath() != null
+                    && open.getFilePath().toAbsolutePath().normalize().equals(file.toPath().toAbsolutePath().normalize())) {
+                tabPane.getSelectionModel().select(openTab);
+                return;
+            }
+        }
+        try {
+            String content = Files.readString(file.toPath(), StandardCharsets.UTF_8);
+            Document doc = new Document(content, file.toPath());
+            doc.setModified(false);
+
+            if (DrawingData.isDrawingFile(file.getName())) {
+                try {
+                    DrawingData.fromJson(content); // validate before opening a tab
+                } catch (IllegalArgumentException ex) {
+                    AppDialog.error(primaryStage, "Can't open this drawing", ex.getMessage());
                     return;
                 }
-
-                // Auto-detect language
-                doc.setLanguage(com.maislog.nextpad.core.document.Language.detectFromExtension(file.getName()));
-
                 tabManager.addDocument(doc);
-                var tab = tabPane.createTab(doc);
-                CodeEditor editor = tabPane.getEditor(tab);
-                if (editor != null) {
-                    attachStatusBarListeners(editor);
-                    updateStatusBar();
-                }
-
-            } catch (IOException e) {
-                AppDialog.error(primaryStage, "Couldn't open the file", e.getMessage());
+                tabPane.createDrawingTab(doc);
+                return;
             }
+
+            // Auto-detect language
+            doc.setLanguage(com.maislog.nextpad.core.document.Language.detectFromExtension(file.getName()));
+
+            tabManager.addDocument(doc);
+            var tab = tabPane.createTab(doc);
+            CodeEditor editor = tabPane.getEditor(tab);
+            if (editor != null) {
+                attachStatusBarListeners(editor);
+                updateStatusBar();
+            }
+
+        } catch (IOException e) {
+            AppDialog.error(primaryStage, "Couldn't open the file", e.getMessage());
         }
     }
 

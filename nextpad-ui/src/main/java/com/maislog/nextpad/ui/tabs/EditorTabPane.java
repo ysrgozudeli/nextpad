@@ -4,7 +4,9 @@ import com.maislog.nextpad.core.document.Document;
 import com.maislog.nextpad.core.tab.TabManager;
 import com.maislog.nextpad.ui.drawing.DrawingPane;
 import com.maislog.nextpad.ui.editor.CodeEditor;
+import com.maislog.nextpad.ui.preview.MarkdownPreview;
 import com.maislog.nextpad.ui.preview.MermaidPreview;
+import com.maislog.nextpad.ui.preview.WebPreview;
 import javafx.beans.value.ChangeListener;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
@@ -13,6 +15,7 @@ import javafx.scene.control.TabPane;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * Tab pane for managing editor tabs.
@@ -21,10 +24,18 @@ public class EditorTabPane extends TabPane {
     private static final String MODIFIED_STYLE_CLASS = "modified";
     private final TabManager tabManager;
     private final Map<Tab, CodeEditor> editorMap;
-    private final Map<Tab, Runnable> previewDisposers = new HashMap<>();
+    private final Map<Tab, OpenPreview> previews = new HashMap<>();
     private final Map<Tab, DrawingPane> drawingMap = new HashMap<>();
     /** Decides whether a tab may close (e.g. asks to save unsaved changes). */
     private java.util.function.Predicate<Tab> closeGuard = tab -> true;
+    /** Opens links clicked in a Markdown preview. */
+    private Consumer<String> linkOpener = url -> { };
+
+    /** The kinds of live preview a text tab can show next to its editor. */
+    public enum PreviewKind { MERMAID, MARKDOWN }
+
+    /** A preview shown in a tab, and how to take it down again. */
+    private record OpenPreview(PreviewKind kind, Runnable dispose) { }
 
     public EditorTabPane(TabManager tabManager) {
         this.tabManager = tabManager;
@@ -189,9 +200,9 @@ public class EditorTabPane extends TabPane {
     }
 
     private void releaseTab(Tab tab) {
-        Runnable disposePreview = previewDisposers.remove(tab);
-        if (disposePreview != null) {
-            disposePreview.run();
+        OpenPreview preview = previews.remove(tab);
+        if (preview != null) {
+            preview.dispose().run();
         }
         editorMap.remove(tab);
         drawingMap.remove(tab);
@@ -252,27 +263,41 @@ public class EditorTabPane extends TabPane {
         return drawingMap.containsKey(tab);
     }
 
+    /** Sets what happens when a link in a Markdown preview is clicked (receives the absolute URL). */
+    public void setLinkOpener(Consumer<String> linkOpener) {
+        this.linkOpener = linkOpener == null ? url -> { } : linkOpener;
+    }
+
     /**
-     * Shows or hides a live Mermaid diagram preview next to the active tab's editor.
+     * Shows or hides a live preview of the given kind next to the active tab's editor.
+     * If the tab shows the other kind of preview, it is swapped.
      *
-     * @return true if the preview is now shown, false if it was closed (or there is no tab)
+     * @return true if the preview is now shown, false if it was closed (or there is no text tab)
      */
-    public boolean toggleMermaidPreview() {
+    public boolean togglePreview(PreviewKind kind) {
         Tab tab = getSelectionModel().getSelectedItem();
         CodeEditor editor = tab == null ? null : editorMap.get(tab);
         if (editor == null) {
             return false;
         }
 
-        Runnable disposePreview = previewDisposers.remove(tab);
-        if (disposePreview != null) {
-            disposePreview.run();
+        OpenPreview open = previews.remove(tab);
+        if (open != null) {
+            open.dispose().run();
             tab.setContent(editor);
-            focusEditor(tab);
-            return false;
+            if (open.kind() == kind) {
+                focusEditor(tab);
+                return false;
+            }
         }
 
-        MermaidPreview preview = new MermaidPreview();
+        WebPreview preview = switch (kind) {
+            case MERMAID -> new MermaidPreview();
+            case MARKDOWN -> new MarkdownPreview(() -> {
+                Document document = getDocument(tab);
+                return document == null ? null : document.getFilePath();
+            }, url -> linkOpener.accept(url));
+        };
         SplitPane split = new SplitPane(editor, preview);
         split.setDividerPositions(0.5);
         ChangeListener<String> onTextChange = (obs, oldText, newText) -> preview.setText(newText);
@@ -280,20 +305,12 @@ public class EditorTabPane extends TabPane {
         preview.renderNow(editor.getText());
         tab.setContent(split);
 
-        previewDisposers.put(tab, () -> {
+        previews.put(tab, new OpenPreview(kind, () -> {
             editor.textProperty().removeListener(onTextChange);
             split.getItems().clear(); // release the editor so it can go back into the tab
-        });
+        }));
         focusEditor(tab);
         return true;
-    }
-
-    /**
-     * Whether the active tab currently shows a Mermaid preview.
-     */
-    public boolean isMermaidPreviewShown() {
-        Tab tab = getSelectionModel().getSelectedItem();
-        return tab != null && previewDisposers.containsKey(tab);
     }
 
     /**

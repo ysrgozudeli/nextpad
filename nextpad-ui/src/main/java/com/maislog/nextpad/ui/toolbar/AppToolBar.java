@@ -27,6 +27,7 @@ public class AppToolBar extends ToolBar {
     private Button saveAllButton;
     private Button newDrawingButton;
     private Button mermaidButton;
+    private Button markdownButton;
 
     public AppToolBar() {
         createToolBar();
@@ -49,6 +50,7 @@ public class AppToolBar extends ToolBar {
         // Tools
         newDrawingButton = createIconButton(createDrawingIcon(), "New drawing (Ctrl+Shift+N)");
         mermaidButton = createIconButton(createMermaidIcon(), "Mermaid preview (Ctrl+Shift+M)");
+        markdownButton = createIconButton(createMarkdownIcon(), "Markdown preview (Ctrl+Shift+V)");
 
         // Add spacing
         HBox spacer = new HBox();
@@ -63,6 +65,7 @@ public class AppToolBar extends ToolBar {
             new Separator(),
             newDrawingButton,
             mermaidButton,
+            markdownButton,
             spacer
         );
     }
@@ -88,14 +91,14 @@ public class AppToolBar extends ToolBar {
         Line v = paint(new Line(8, 9, 8, 16), Color.web("#2e9d5b"), null);
         h.setStrokeWidth(2);
         v.setStrokeWidth(2);
-        return new StackPane(new Group(page, fold, h, v));
+        return icon(new Group(page, fold, h, v));
     }
 
     /** Amber folder. */
     private StackPane createOpenFileIcon() {
         Polygon back = paint(new Polygon(0, 3, 7, 3, 9, 5.5, 20, 5.5, 20, 18, 0, 18), Color.web("#b8862b"), Color.web("#f9d57e"));
         Polygon front = paint(new Polygon(0, 18, 3, 8.5, 22, 8.5, 19.5, 18), Color.web("#b8862b"), Color.web("#fbe3a6"));
-        return new StackPane(new Group(back, front));
+        return icon(new Group(back, front));
     }
 
     /** Blue floppy disk. */
@@ -103,7 +106,7 @@ public class AppToolBar extends ToolBar {
         Polygon disk = paint(new Polygon(0, 0, 14, 0, 18, 4, 18, 18, 0, 18), BLUE, BLUE_FILL);
         Rectangle shutter = paint(new Rectangle(4, 0, 8, 5.5), BLUE, Color.WHITE);
         Rectangle label = paint(new Rectangle(3.5, 10.5, 11, 7.5), BLUE, Color.WHITE);
-        return new StackPane(new Group(disk, shutter, label));
+        return icon(new Group(disk, shutter, label));
     }
 
     /** Two blue floppy disks. */
@@ -111,7 +114,7 @@ public class AppToolBar extends ToolBar {
         Polygon back = paint(new Polygon(0, 0, 11, 0, 14, 3, 14, 14, 0, 14), BLUE, Color.web("#eef3fc"));
         Polygon front = paint(new Polygon(5, 5, 16, 5, 19, 8, 19, 19, 5, 19), BLUE, BLUE_FILL);
         Rectangle label = paint(new Rectangle(8, 13, 8, 6), BLUE, Color.WHITE);
-        return new StackPane(new Group(back, front, label));
+        return icon(new Group(back, front, label));
     }
 
 
@@ -121,7 +124,7 @@ public class AppToolBar extends ToolBar {
         Circle circle = paint(new Circle(15, 5, 4.5), Color.web("#c8930e"), Color.web("#ffe08a"));
         CubicCurve squiggle = paint(new CubicCurve(3, 20, 7, 14, 12, 24, 20, 15), Color.web("#e2557a"), Color.TRANSPARENT);
         squiggle.setStrokeWidth(2);
-        return new StackPane(new Group(box, circle, squiggle));
+        return icon(new Group(box, circle, squiggle));
     }
 
     /** Three teal boxes connected by lines: "diagram". */
@@ -133,35 +136,69 @@ public class AppToolBar extends ToolBar {
         Rectangle top = paint(new Rectangle(6, 0, 8, 6), teal, tealFill);
         Rectangle left = paint(new Rectangle(0, 14, 8, 6), teal, tealFill);
         Rectangle right = paint(new Rectangle(12, 14, 8, 6), teal, tealFill);
-        return new StackPane(new Group(a, b, top, left, right));
+        return icon(new Group(a, b, top, left, right));
+    }
+
+    /** Icon size in pixels, like Notepad++'s small toolbar icons. */
+    private static final double ICON_SIZE = 16;
+
+    /** Scales an icon drawn at any size into a fixed ICON_SIZE box, so all buttons are the same size. */
+    private static StackPane icon(Group drawing) {
+        double w = drawing.getLayoutBounds().getWidth();
+        double h = drawing.getLayoutBounds().getHeight();
+        double scale = Math.min(1, ICON_SIZE / Math.max(w, h));
+        drawing.setScaleX(scale);
+        drawing.setScaleY(scale);
+        StackPane box = new StackPane(new Group(drawing));
+        box.setMinSize(ICON_SIZE, ICON_SIZE);
+        box.setPrefSize(ICON_SIZE, ICON_SIZE);
+        box.setMaxSize(ICON_SIZE, ICON_SIZE);
+        return box;
+    }
+
+    private static final String BUTTON_STYLE =
+        "-fx-padding: 3; -fx-background-radius: 2; -fx-border-radius: 2; -fx-border-width: 1;";
+    private static final String BUTTON_IDLE =
+        BUTTON_STYLE + "-fx-background-color: transparent; -fx-border-color: transparent;";
+    private static final String BUTTON_HOVER =
+        BUTTON_STYLE + "-fx-background-color: #e5f1fb; -fx-border-color: #a8c8ec;";
+    private static final String BUTTON_PRESSED =
+        BUTTON_STYLE + "-fx-background-color: #cce4f7; -fx-border-color: #7eb4ea;";
+
+    /** The Markdown mark: "M" and a down arrow in a rounded frame. */
+    private StackPane createMarkdownIcon() {
+        Color ink = Color.web("#3c4652");
+        Rectangle frame = paint(new Rectangle(0, 0, 22, 14), ink, Color.WHITE);
+        frame.setArcWidth(4);
+        frame.setArcHeight(4);
+        javafx.scene.shape.Polyline m = paint(new javafx.scene.shape.Polyline(4, 10.5, 4, 3.5, 7, 7, 10, 3.5, 10, 10.5), ink, null);
+        Line stem = paint(new Line(16, 3.5, 16, 9), ink, null);
+        Polygon head = paint(new Polygon(13.5, 7.5, 18.5, 7.5, 16, 10.5), ink, ink);
+        head.setStrokeWidth(1);
+        return icon(new Group(frame, m, stem, head));
     }
 
     private Button createIconButton(StackPane icon, String tooltipText) {
         Button button = new Button();
         button.setGraphic(icon);
 
-        // Create tooltip with lighter background
         Tooltip tooltip = new Tooltip(tooltipText);
         tooltip.setStyle("-fx-background-color: #e0e0e0; -fx-text-fill: #000000; -fx-font-size: 12px;");
         button.setTooltip(tooltip);
 
         button.setFocusTraversable(false);
-        button.setStyle("-fx-background-color: transparent; -fx-padding: 6;");
-
-        // Hover effect - lighter gray
-        button.setOnMouseEntered(e ->
-            button.setStyle("-fx-background-color: #f8f8f8; -fx-padding: 6; -fx-background-radius: 3;")
-        );
-        button.setOnMouseExited(e ->
-            button.setStyle("-fx-background-color: transparent; -fx-padding: 6;")
-        );
+        button.setStyle(BUTTON_IDLE);
+        Runnable restyle = () -> button.setStyle(
+            button.isPressed() ? BUTTON_PRESSED : button.isHover() ? BUTTON_HOVER : BUTTON_IDLE);
+        button.hoverProperty().addListener((obs, was, is) -> restyle.run());
+        button.pressedProperty().addListener((obs, was, is) -> restyle.run());
 
         return button;
     }
 
     private void styleToolBar() {
-        setPadding(new Insets(5, 5, 5, 5));
-        setStyle("-fx-background-color: #f0f0f0; -fx-border-color: #d0d0d0; -fx-border-width: 0 0 1 0;");
+        setPadding(new Insets(1, 3, 1, 3));
+        setStyle("-fx-spacing: 1; -fx-background-color: #f0f0f0; -fx-border-color: #d0d0d0; -fx-border-width: 0 0 1 0;");
     }
 
     public Button getNewButton() {
@@ -186,6 +223,10 @@ public class AppToolBar extends ToolBar {
 
     public Button getMermaidButton() {
         return mermaidButton;
+    }
+
+    public Button getMarkdownButton() {
+        return markdownButton;
     }
 
 }

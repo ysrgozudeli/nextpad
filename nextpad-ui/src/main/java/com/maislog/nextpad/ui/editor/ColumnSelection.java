@@ -284,7 +284,7 @@ final class ColumnSelection {
     }
 
     private static boolean isPaste(KeyEvent e) {
-        return (e.isShortcutDown() && !e.isAltDown() && e.getCode() == KeyCode.V)
+        return (e.isShortcutDown() && !e.isAltDown() && !e.isShiftDown() && e.getCode() == KeyCode.V)
                 || (e.isShiftDown() && !e.isControlDown() && e.getCode() == KeyCode.INSERT);
     }
 

@@ -3,6 +3,16 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-14
+
+### Added
+- **Markdown Preview** (*Tools > Markdown Preview*, `Ctrl+Shift+V`, or the toolbar): a live, GitHub-style preview next to
+  the text, with tables, task lists, strikethrough, local images and ```` ```mermaid ```` diagrams. Web links open in
+  your browser; links to local files open in a tab. Scripts in the Markdown never run.
+
+### Changed
+- **Compact toolbar**: 16 px icons in a slimmer bar, like Notepad++, with a clearer hover highlight.
+
 ## [0.1.2] - 2026-12-14
 
 First release with installers.

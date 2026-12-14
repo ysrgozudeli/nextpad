@@ -78,8 +78,9 @@ public class AppMenuBar extends MenuBar {
 
         MenuItem explainCronItem = createMenuItem("Explain Cron", "Ctrl+Shift+E");
         MenuItem mermaidPreviewItem = createMenuItem("Mermaid Preview", "Ctrl+Shift+M");
+        MenuItem markdownPreviewItem = createMenuItem("Markdown Preview", "Ctrl+Shift+V");
 
-        toolsMenu.getItems().addAll(drawingItem, new SeparatorMenuItem(), decodeJwtItem, explainCronItem, mermaidPreviewItem,
+        toolsMenu.getItems().addAll(drawingItem, new SeparatorMenuItem(), decodeJwtItem, explainCronItem, mermaidPreviewItem, markdownPreviewItem,
                 new SeparatorMenuItem(), settingsItem);
 
         // Help Menu

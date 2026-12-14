@@ -38,6 +38,8 @@ Column editing, find & replace, checklists, a JWT decoder, a cron explainer and 
 - **Decode JWT** (`Ctrl+Shift+J`): header and payload as JSON, readable `exp`/`iat`/`nbf` times and expiry status (the signature is not verified)
 - **Explain Cron** (`Ctrl+Shift+E`): plain-English description and the next 10 run times; supports 5-field crontab lines, Spring/Quartz 6-field expressions and `@daily`-style macros
 - **Mermaid Preview** (`Ctrl+Shift+M`): live diagram preview next to the text, works offline
+- **Markdown Preview** (`Ctrl+Shift+V`): live GitHub-style preview with tables, task lists, local images and
+  ```` ```mermaid ```` diagrams; links open in your browser, links to local files open in a tab
 
 ### Drawing (experimental)
 - Drawing tabs (`Ctrl+Shift+N`, `.npdraw` files): pen, line, arrow, rectangle, ellipse, text and eraser tools
@@ -111,7 +113,7 @@ Versions with a suffix (e.g. `1.0.0-beta.1`) are published as pre-releases.
 | Next / previous match | `F3` / `Shift+F3` |
 | Column selection | `Alt+drag`, `Alt+Shift+drag`, `Alt+Shift+arrows` |
 | Toggle checklist item | `Ctrl+Enter` |
-| Decode JWT / Explain Cron / Mermaid Preview | `Ctrl+Shift+J` / `Ctrl+Shift+E` / `Ctrl+Shift+M` |
+| Decode JWT / Explain Cron / Mermaid Preview / Markdown Preview | `Ctrl+Shift+J` / `Ctrl+Shift+E` / `Ctrl+Shift+M` / `Ctrl+Shift+V` |
 | Zoom | `Ctrl+scroll`, `Ctrl+Plus`, `Ctrl+Minus`, `Ctrl+0` |
 
 ## Project structure
@@ -120,16 +122,17 @@ Versions with a suffix (e.g. `1.0.0-beta.1`) are published as pre-releases.
 nextpad/
 ├── nextpad-core/       # Document model, tab manager, tools (JWT, cron), drawing model
 ├── nextpad-plugins/    # Plugin API and loader
-├── nextpad-ui/         # JavaFX UI: editor, tabs, find bar, dialogs, drawing, Mermaid preview
+├── nextpad-ui/         # JavaFX UI: editor, tabs, find bar, dialogs, drawing, Mermaid and Markdown preview
 └── nextpad-launcher/   # Application entry point
 ```
 
 ## Technologies
 
-- Java 21, JavaFX 21 (including WebView for the Mermaid preview)
+- Java 21, JavaFX 21 (including WebView for the Mermaid and Markdown previews)
 - RichTextFX 0.11.2 for the editor
 - Jackson for JSON
 - mermaid 12.4.1 (bundled, MIT) for diagrams
+- commonmark-java 0.33.0 (BSD-2-Clause) for Markdown
 - JUnit 5 for tests, Maven for the build
 
 ## Roadmap

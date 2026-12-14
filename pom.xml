@@ -19,6 +19,7 @@
     <javafx.version>21.0.1</javafx.version>
     <richtextfx.version>0.11.2</richtextfx.version>
     <jackson.version>2.16.1</jackson.version>
+    <commonmark.version>0.33.0</commonmark.version>
   </properties>
 
   <modules>
@@ -30,6 +31,37 @@
 
   <dependencyManagement>
     <dependencies>
+      <!-- Markdown preview (CommonMark + GitHub extensions) -->
+      <dependency>
+        <groupId>org.commonmark</groupId>
+        <artifactId>commonmark</artifactId>
+        <version>${commonmark.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.commonmark</groupId>
+        <artifactId>commonmark-ext-gfm-tables</artifactId>
+        <version>${commonmark.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.commonmark</groupId>
+        <artifactId>commonmark-ext-gfm-strikethrough</artifactId>
+        <version>${commonmark.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.commonmark</groupId>
+        <artifactId>commonmark-ext-task-list-items</artifactId>
+        <version>${commonmark.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.commonmark</groupId>
+        <artifactId>commonmark-ext-autolink</artifactId>
+        <version>${commonmark.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.commonmark</groupId>
+        <artifactId>commonmark-ext-heading-anchor</artifactId>
+        <version>${commonmark.version}</version>
+      </dependency>
       <!-- JavaFX -->
       <dependency>
         <groupId>org.openjfx</groupId>
