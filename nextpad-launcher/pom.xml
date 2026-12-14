@@ -59,7 +59,7 @@
         <configuration>
           <archive>
             <manifest>
-              <mainClass>com.maislog.nextpad.NextPadApplication</mainClass>
+              <mainClass>com.maislog.nextpad.Launcher</mainClass>
             </manifest>
           </archive>
         </configuration>

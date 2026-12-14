@@ -24,10 +24,29 @@ A lightweight, cross-platform text editor for developers, in the spirit of Notep
 - Outline/fill colours, line width, font size; insert, paste or drop images
 - Select, resize, group, reorder, copy/paste, undo/redo, export to PNG
 
-## Requirements
+## Install
+
+Download the installer for your system from the [Releases page](https://github.com/pepolon/nextpad/releases):
+
+| System | File |
+|---|---|
+| Windows 10/11 | `NextPad-<version>-windows-x64.msi` |
+| macOS (Apple Silicon) | `NextPad-<version>-macos-arm64.dmg` |
+| macOS (Intel) | `NextPad-<version>-macos-x64.dmg` |
+| Linux (Debian/Ubuntu) | `NextPad-<version>-linux-amd64.deb` |
+
+The installers include their own Java runtime; nothing else is needed.
+
+> The installers are not code-signed yet. Windows SmartScreen may show "Windows protected your PC" (choose *More info > Run anyway*), and macOS may say the app "cannot be opened" (right-click the app > *Open*, or allow it in *System Settings > Privacy & Security*).
+
+### Updates
+
+NextPad checks GitHub for a newer release once a day (and on *Help > Check for Updates*). When one is available it offers to download the installer for your system; run it to upgrade in place. You can skip a version or be reminded later. Only the public GitHub releases API is contacted.
+
+## Requirements (to build from source)
 
 - Java 21 or newer
-- Maven 3.6+ (to build)
+- Maven 3.6+
 
 ## Build and run
 
@@ -40,6 +59,24 @@ mvn javafx:run
 ```
 
 Run the tests with `mvn test`.
+
+To build an installer for your own system (after `mvn install`):
+
+```bash
+bash packaging/package.sh 0.1.0 msi windows-x64     # or: dmg macos-arm64 / dmg macos-x64 / deb linux-amd64 / app-image <label>
+```
+
+(Windows `.msi` builds need the [WiX Toolset 3](https://wixtoolset.org/) on the PATH.)
+
+## Releasing
+
+Versions follow [semantic versioning](https://semver.org/) and are set by git tags (`v1.2.3`).
+
+1. On GitHub, open **Actions > Release > Run workflow** and enter the new version (e.g. `0.2.0`), or push a tag: `git tag -a v0.2.0 -m "NextPad 0.2.0" && git push origin v0.2.0`.
+2. The workflow builds and tests on Windows, macOS (Apple Silicon and Intel) and Linux, creates the installers and publishes them as a GitHub Release with generated release notes.
+3. Running copies of NextPad will offer the update within a day.
+
+Versions with a suffix (e.g. `1.0.0-beta.1`) are published as pre-releases.
 
 ## Keyboard shortcuts
 

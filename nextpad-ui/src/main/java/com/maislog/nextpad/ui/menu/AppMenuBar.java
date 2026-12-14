@@ -86,7 +86,8 @@ public class AppMenuBar extends MenuBar {
         Menu helpMenu = new Menu("Help");
         MenuItem aboutItem = createMenuItem("About", null);
 
-        helpMenu.getItems().add(aboutItem);
+        MenuItem updatesItem = createMenuItem("Check for Updates...", null);
+        helpMenu.getItems().addAll(updatesItem, new SeparatorMenuItem(), aboutItem);
 
         getMenus().addAll(fileMenu, editMenu, searchMenu, viewMenu, toolsMenu, helpMenu);
     }

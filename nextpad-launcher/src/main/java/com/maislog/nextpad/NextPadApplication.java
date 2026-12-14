@@ -4,6 +4,8 @@ import com.maislog.nextpad.core.document.Document;
 import com.maislog.nextpad.core.drawing.DrawingData;
 import com.maislog.nextpad.core.tab.TabManager;
 import com.maislog.nextpad.core.tools.CronExplainer;
+import com.maislog.nextpad.core.update.UpdateChecker;
+import com.maislog.nextpad.core.update.Version;
 import com.maislog.nextpad.core.tools.JwtDecoder;
 import com.maislog.nextpad.plugin.loader.PluginLoader;
 import com.maislog.nextpad.ui.drawing.DrawingPane;
@@ -119,6 +121,9 @@ public class NextPadApplication extends Application {
 
         // Update status bar periodically
         setupStatusBarUpdates();
+
+        // Quietly look for a newer release (at most once a day).
+        checkForUpdates(false);
     }
 
     private void setupMenuActions() {
@@ -157,6 +162,7 @@ public class NextPadApplication extends Application {
         menuBar.getMenuItem("Tools", "Mermaid Preview").setOnAction(e -> toggleMermaidPreview());
 
         // Help menu
+        menuBar.getMenuItem("Help", "Check for Updates...").setOnAction(e -> checkForUpdates(true));
         menuBar.getMenuItem("Help", "About").setOnAction(e -> showAbout());
     }
 
@@ -550,8 +556,78 @@ public class NextPadApplication extends Application {
         } else {
             icon = null;
         }
-        AppDialog.message(primaryStage, icon, "NextPad 0.1.0",
+        AppDialog.message(primaryStage, icon, "NextPad " + Version.current(),
                 "A lightweight, cross-platform text editor for developers, built with Java 21 and JavaFX.\n\nOpen source under the Apache License 2.0.");
+    }
+
+    // ------------------------------------------------------------------ updates
+
+    private static final long UPDATE_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000;
+    private final java.util.prefs.Preferences prefs =
+            java.util.prefs.Preferences.userNodeForPackage(NextPadApplication.class);
+
+    /**
+     * Looks for a newer release on GitHub. Automatic checks run at most once a day, stay silent
+     * unless there is an update, and skip development builds; Help > Check for Updates always reports.
+     */
+    private void checkForUpdates(boolean userInitiated) {
+        Version current = Version.current();
+        if (!userInitiated) {
+            long lastCheck = prefs.getLong("update.lastCheck", 0);
+            if (current.isPreRelease() || System.currentTimeMillis() - lastCheck < UPDATE_CHECK_INTERVAL_MS) {
+                return;
+            }
+        }
+        java.util.concurrent.CompletableFuture
+                .supplyAsync(() -> {
+                    try {
+                        return new UpdateChecker().fetchLatest();
+                    } catch (java.io.IOException e) {
+                        throw new java.util.concurrent.CompletionException(e);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new java.util.concurrent.CompletionException(e);
+                    }
+                })
+                .whenComplete((release, error) -> javafx.application.Platform.runLater(() -> {
+                    if (error != null) {
+                        if (userInitiated) {
+                            Throwable cause = error.getCause() != null ? error.getCause() : error;
+                            AppDialog.error(primaryStage, "Couldn't check for updates",
+                                    cause.getMessage() != null ? cause.getMessage() : "Please check your internet connection.");
+                        }
+                        return;
+                    }
+                    prefs.putLong("update.lastCheck", System.currentTimeMillis());
+                    boolean skipped = release.version().toString().equals(prefs.get("update.skipVersion", ""));
+                    if (UpdateChecker.isNewer(release, current) && (userInitiated || !skipped)) {
+                        offerUpdate(release, current);
+                    } else if (userInitiated) {
+                        AppDialog.show(primaryStage, AppDialog.Kind.SUCCESS, null, "You're up to date",
+                                "NextPad " + current + " is the latest version.",
+                                java.util.List.of(new AppDialog.Choice("ok", "OK", AppDialog.ButtonStyle.PRIMARY)),
+                                "ok", "ok");
+                    }
+                }));
+    }
+
+    private void offerUpdate(UpdateChecker.Release release, Version current) {
+        String answer = AppDialog.show(primaryStage, AppDialog.Kind.INFO, null,
+                "NextPad " + release.version() + " is available",
+                "You have version " + current + ". Download the new version and run the installer; "
+                        + "your files and settings are kept.",
+                java.util.List.of(
+                        new AppDialog.Choice("skip", "Skip This Version", AppDialog.ButtonStyle.SECONDARY),
+                        new AppDialog.Choice("later", "Later", AppDialog.ButtonStyle.SECONDARY),
+                        new AppDialog.Choice("download", "Download", AppDialog.ButtonStyle.PRIMARY)),
+                "download", "later");
+        switch (answer) {
+            case "download" -> getHostServices().showDocument(UpdateChecker.installerForThisComputer(release)
+                    .map(UpdateChecker.Asset::downloadUrl)
+                    .orElse(release.pageUrl())); // no installer for this platform: open the release page
+            case "skip" -> prefs.put("update.skipVersion", release.version().toString());
+            default -> { }
+        }
     }
 
     /** Confirmations that should not interrupt (e.g. "File saved") appear as a short toast. */
