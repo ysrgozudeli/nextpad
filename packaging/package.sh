@@ -5,8 +5,8 @@
 #   packaging/package.sh <version> <type> <platform-label>
 #
 #   version         e.g. 0.2.0 (what the app reports; also used in the file name)
-#   type            msi | dmg | deb | app-image
-#   platform-label  e.g. windows-x64, macos-arm64, macos-x64, linux-amd64
+#   type            msi | dmg | deb | rpm | app-image | portable (zipped app-image)
+#   platform-label  e.g. windows-x64, macos-arm64, macos-x64, linux-amd64, linux-x86_64
 #
 # Run after `mvn install` with the same version. Output: packaging/out/NextPad-<version>-<label>.<ext>
 # The installers bundle their own Java runtime, so users do not need Java.
@@ -18,6 +18,16 @@ LABEL="${3:?platform label}"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+
+# The installers bundle the JDK that builds them, so refuse JDKs without the Java4Shell fix
+# (CVE-2026-114938, OpenJDK Base64 decoder; NextPad decodes Base64 in the JWT tool and drawings).
+MIN_JDK="21.0.13.1"
+JDK_VERSION=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.version = //p' | head -1 | tr -d '\r')
+if [ "$(printf '%s\n' "$MIN_JDK" "$JDK_VERSION" | sort -V | head -1)" != "$MIN_JDK" ]; then
+  echo "ERROR: JDK $JDK_VERSION is older than $MIN_JDK (Java4Shell, CVE-2026-114938). Update the JDK first." >&2
+  exit 1
+fi
+echo "Bundling JDK $JDK_VERSION"
 
 DIST="nextpad-launcher/target/dist"
 OUT="packaging/out"
@@ -45,9 +55,9 @@ jdk.crypto.ec,jdk.localedata,jdk.charsets,jdk.zipfs,jdk.accessibility"
 COMMON=(
   --name NextPad
   --app-version "$APP_VERSION"
-  --vendor "NextPad"
+  --vendor "Maislog"
   --description "A lightweight text editor for developers"
-  --copyright "Copyright 2024-2026 The NextPad Authors"
+  --copyright "Copyright 2024-2026 Yasar Gozudeli - a maislog.dev tool"
   --input "$DIST"
   --main-jar "nextpad-launcher-${VERSION}.jar"
   --main-class com.maislog.nextpad.Launcher
@@ -76,7 +86,7 @@ case "$TYPE" in
       --mac-package-name NextPad
     )
     ;;
-  deb)
+  deb|rpm)
     PLATFORM=(
       --icon packaging/icons/nextpad.png
       --license-file LICENSE
@@ -84,10 +94,12 @@ case "$TYPE" in
       --linux-shortcut
       --linux-menu-group Development
       --linux-app-category devel
-      --linux-deb-maintainer "nextpad@users.noreply.github.com"
+      --linux-deb-maintainer "Maislog <93402281+ysrgozudeli@users.noreply.github.com>"
+      # .desktop file with StartupWMClass, so the window groups under the NextPad icon
+      --resource-dir packaging/linux-resources
     )
     ;;
-  app-image)
+  app-image|portable)
     if [[ "$LABEL" == windows* ]]; then ICON=packaging/icons/nextpad.ico
     elif [[ "$LABEL" == macos* ]]; then ICON=packaging/icons/nextpad.icns
     else ICON=packaging/icons/nextpad.png; fi
@@ -99,12 +111,19 @@ case "$TYPE" in
     ;;
 esac
 
-jpackage --type "$TYPE" "${COMMON[@]}" "${PLATFORM[@]}"
+JPACKAGE_TYPE="$TYPE"
+if [[ "$TYPE" == "portable" ]]; then JPACKAGE_TYPE="app-image"; fi
+jpackage --type "$JPACKAGE_TYPE" "${COMMON[@]}" "${PLATFORM[@]}"
 
 # Give the result a predictable name for the GitHub release (the update checker relies on it).
 if [[ "$TYPE" == "app-image" ]]; then
   rm -rf "$OUT/NextPad-${VERSION}-${LABEL}"
   mv "$OUT/tmp/NextPad"* "$OUT/NextPad-${VERSION}-${LABEL}"
+elif [[ "$TYPE" == "portable" ]]; then
+  # A zip that runs without installing (e.g. on locked-down VDIs): unzip and start NextPad(.exe).
+  ZIP="NextPad-${VERSION}-${LABEL}-portable.zip"
+  rm -f "$OUT/$ZIP"
+  (cd "$OUT/tmp" && if command -v zip >/dev/null; then zip -qr "../$ZIP" NextPad*;      else powershell -NoProfile -Command "Compress-Archive -Path 'NextPad*' -DestinationPath '../$ZIP'"; fi)
 else
   mv "$OUT"/tmp/*."$TYPE" "$OUT/NextPad-${VERSION}-${LABEL}.${TYPE}"
 fi

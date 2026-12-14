@@ -18,7 +18,8 @@ import java.util.Optional;
  * Finds the latest NextPad release on GitHub and the installer that fits this computer.
  *
  * <p>Release assets are named {@code NextPad-<version>-<platform>.<ext>}:
- * {@code windows-x64.msi}, {@code macos-arm64.dmg}, {@code macos-x64.dmg}, {@code linux-amd64.deb}.
+ * {@code windows-x64.msi}, {@code macos-arm64.dmg}, {@code macos-x64.dmg}, {@code linux-amd64.deb},
+ * {@code linux-x86_64.rpm} (plus a {@code windows-x64-portable.zip} that is never offered automatically).
  * Only the public GitHub API is contacted; nothing about the user is sent.
  */
 public final class UpdateChecker {
@@ -78,6 +79,14 @@ public final class UpdateChecker {
 
     /** The installer for the given OS/architecture (as in {@code os.name} / {@code os.arch}), if published. */
     public static Optional<Asset> installerFor(Release release, String osName, String osArch) {
+        return installerFor(release, osName, osArch, false);
+    }
+
+    /**
+     * The installer for the given OS/architecture; on Linux {@code rpmBased} picks the .rpm
+     * (Fedora, RHEL, openSUSE...) instead of the .deb.
+     */
+    public static Optional<Asset> installerFor(Release release, String osName, String osArch, boolean rpmBased) {
         String os = osName.toLowerCase(Locale.ROOT);
         String arch = osArch.toLowerCase(Locale.ROOT);
         String suffix;
@@ -86,13 +95,29 @@ public final class UpdateChecker {
         } else if (os.contains("mac")) {
             suffix = arch.contains("aarch64") || arch.contains("arm") ? "-macos-arm64.dmg" : "-macos-x64.dmg";
         } else {
-            suffix = "-linux-amd64.deb";
+            suffix = rpmBased ? "-linux-x86_64.rpm" : "-linux-amd64.deb";
         }
         return release.assets().stream().filter(a -> a.name().endsWith(suffix)).findFirst();
     }
 
     /** The installer for this computer, if published. */
     public static Optional<Asset> installerForThisComputer(Release release) {
-        return installerFor(release, System.getProperty("os.name", ""), System.getProperty("os.arch", ""));
+        return installerFor(release, System.getProperty("os.name", ""), System.getProperty("os.arch", ""),
+                isRpmBasedLinux());
+    }
+
+    /** Fedora, RHEL, CentOS, openSUSE and relatives install .rpm packages. */
+    static boolean isRpmBasedLinux() {
+        for (String marker : new String[]{"/etc/redhat-release", "/etc/fedora-release", "/etc/SuSE-release"}) {
+            if (java.nio.file.Files.exists(java.nio.file.Path.of(marker))) {
+                return true;
+            }
+        }
+        try {
+            String osRelease = java.nio.file.Files.readString(java.nio.file.Path.of("/etc/os-release")).toLowerCase(Locale.ROOT);
+            return osRelease.contains("rhel") || osRelease.contains("fedora") || osRelease.contains("suse");
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
     }
 }

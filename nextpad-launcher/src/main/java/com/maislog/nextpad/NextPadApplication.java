@@ -556,8 +556,23 @@ public class NextPadApplication extends Application {
         } else {
             icon = null;
         }
+        // maislog.dev family style: links, runtime, licence line.
+        javafx.scene.control.Hyperlink site = aboutLink("maislog.dev", "https://maislog.dev");
+        javafx.scene.control.Hyperlink repo = aboutLink("GitHub", "https://github.com/ysrgozudeli/nextpad");
+        javafx.scene.control.Hyperlink notes = aboutLink("Release notes", "https://github.com/ysrgozudeli/nextpad/releases");
+        javafx.scene.layout.HBox links = new javafx.scene.layout.HBox(4, site, new Label("\u00B7"), repo, new Label("\u00B7"), notes);
+        links.setAlignment(javafx.geometry.Pos.CENTER);
+        Label runtime = new Label("Java " + System.getProperty("java.version") + "  \u00B7  JavaFX "
+                + System.getProperty("javafx.runtime.version", "21"));
+        runtime.setStyle("-fx-text-fill: #8a8f98; -fx-font-size: 12px;");
+        Label license = new Label("A maislog.dev developer tool\nApache License 2.0 \u00A9 Yasar Gozudeli");
+        license.setStyle("-fx-text-fill: #8a8f98; -fx-font-size: 12px;");
+        license.setTextAlignment(javafx.scene.text.TextAlignment.CENTER);
+        VBox extra = new VBox(6, links, runtime, license);
+        extra.setAlignment(javafx.geometry.Pos.CENTER);
+
         AppDialog.message(primaryStage, icon, "NextPad " + Version.current(),
-                "A lightweight, cross-platform text editor for developers, built with Java 21 and JavaFX.\n\nOpen source under the Apache License 2.0.");
+                "A lightweight, cross-platform text editor for developers.", extra);
     }
 
     // ------------------------------------------------------------------ updates
@@ -628,6 +643,12 @@ public class NextPadApplication extends Application {
             case "skip" -> prefs.put("update.skipVersion", release.version().toString());
             default -> { }
         }
+    }
+
+    private javafx.scene.control.Hyperlink aboutLink(String text, String url) {
+        javafx.scene.control.Hyperlink link = new javafx.scene.control.Hyperlink(text);
+        link.setOnAction(e -> getHostServices().showDocument(url));
+        return link;
     }
 
     /** Confirmations that should not interrupt (e.g. "File saved") appear as a short toast. */

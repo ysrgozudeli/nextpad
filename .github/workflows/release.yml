@@ -75,7 +75,10 @@ jobs:
           - os: windows-2022
             type: msi
             label: windows-x64
-          - os: macos-14          # Apple Silicon
+          - os: windows-2022
+            type: portable        # zip that runs without installing (locked-down VDIs)
+            label: windows-x64
+          - os: macos-15          # Apple Silicon (macos-14 images are retired)
             type: dmg
             label: macos-arm64
           - os: macos-15-intel    # Intel Macs
@@ -84,6 +87,9 @@ jobs:
           - os: ubuntu-22.04
             type: deb
             label: linux-amd64
+          - os: ubuntu-22.04
+            type: rpm
+            label: linux-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -96,8 +102,12 @@ jobs:
           java-version: '21'
           cache: maven
 
+      - name: Install packaging tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y fakeroot binutils rpm
+
       - name: Install WiX 3 (Windows installer toolset used by jpackage)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.type == 'msi'
         shell: pwsh
         run: |
           choco install wixtoolset --no-progress -y
@@ -122,7 +132,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: installer-${{ matrix.label }}
+          name: installer-${{ matrix.type }}-${{ matrix.label }}
           path: packaging/out/NextPad-*
           if-no-files-found: error
 
@@ -148,10 +158,17 @@ jobs:
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         run: |
           ls -la installers
+          # Release notes: the CHANGELOG.md section for this version, else GitHub's generated notes.
+          awk -v ver="$VERSION" '
+            $0 ~ ("^## \\[" ver "\\]") {flag=1; next}
+            /^## \[/ && flag {exit}
+            flag {print}
+          ' CHANGELOG.md > notes.md || true
           FLAGS=()
           if [ "$PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); fi
+          if [ -s notes.md ]; then FLAGS+=(--notes-file notes.md); else FLAGS+=(--generate-notes); fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" installers/* --clobber
           else
-            gh release create "$TAG" installers/* --title "NextPad $VERSION" --generate-notes "${FLAGS[@]}"
+            gh release create "$TAG" installers/* --title "NextPad $VERSION" "${FLAGS[@]}"
           fi

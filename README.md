@@ -1,8 +1,28 @@
+<div align="center">
+
+<img src="packaging/icons/nextpad.png" alt="NextPad" width="96" height="96" />
+
 # NextPad
 
-A lightweight, cross-platform text editor for developers, in the spirit of Notepad++, built with Java 21 and JavaFX 21.
+**A Notepad++-style editor for developers, with the tools you keep opening a browser for.**
+Column editing, find & replace, checklists, a JWT decoder, a cron explainer and live Mermaid diagrams, in one lightweight, cross-platform app.
 
-> **Status:** early release (v0.1.0). Things will change; feedback and contributions are welcome.
+[![Release](https://img.shields.io/github/v/release/ysrgozudeli/nextpad?sort=semver)](https://github.com/ysrgozudeli/nextpad/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/ysrgozudeli/nextpad/total)](https://github.com/ysrgozudeli/nextpad/releases)
+[![License: Apache 2.0](https://img.shields.io/github/license/ysrgozudeli/nextpad)](LICENSE)
+[![CI](https://github.com/ysrgozudeli/nextpad/actions/workflows/ci.yml/badge.svg)](https://github.com/ysrgozudeli/nextpad/actions/workflows/ci.yml)
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-informational)
+![Java](https://img.shields.io/badge/Java-21-orange)
+
+### [⬇️ Download for Windows · macOS · Linux](https://github.com/ysrgozudeli/nextpad/releases/latest)
+
+*A [maislog.dev](https://maislog.dev) developer tool, like [KubeDesk](https://github.com/ysrgozudeli/kubedesk) and [LumaDesk](https://github.com/ysrgozudeli/lumadesk).*
+
+</div>
+
+---
+
+> **Status:** early release. Things will change; feedback and contributions are welcome.
 
 ## Features
 
@@ -34,6 +54,8 @@ Download the installer for your system from the [Releases page](https://github.c
 | macOS (Apple Silicon) | `NextPad-<version>-macos-arm64.dmg` |
 | macOS (Intel) | `NextPad-<version>-macos-x64.dmg` |
 | Linux (Debian/Ubuntu) | `NextPad-<version>-linux-amd64.deb` |
+| Linux (Fedora/RHEL/openSUSE) | `NextPad-<version>-linux-x86_64.rpm` |
+| Windows, no install (e.g. locked-down VDI) | `NextPad-<version>-windows-x64-portable.zip`: unzip and run `NextPad.exe` |
 
 The installers include their own Java runtime; nothing else is needed.
 
@@ -63,17 +85,17 @@ Run the tests with `mvn test`.
 To build an installer for your own system (after `mvn install`):
 
 ```bash
-bash packaging/package.sh 0.1.0 msi windows-x64     # or: dmg macos-arm64 / dmg macos-x64 / deb linux-amd64 / app-image <label>
+bash packaging/package.sh 0.1.0 msi windows-x64     # or: portable windows-x64 / dmg macos-arm64 / dmg macos-x64 / deb linux-amd64 / rpm linux-x86_64
 ```
 
-(Windows `.msi` builds need the [WiX Toolset 3](https://wixtoolset.org/) on the PATH.)
+Requirements: a JDK 21.0.13.1 or newer (the script refuses older JDKs because the installers bundle it; see [CHANGELOG](CHANGELOG.md)), [WiX Toolset 3](https://wixtoolset.org/) on the PATH for `.msi`, and `rpm` for `.rpm`.
 
 ## Releasing
 
 Versions follow [semantic versioning](https://semver.org/) and are set by git tags (`v1.2.3`).
 
 1. On GitHub, open **Actions > Release > Run workflow** and enter the new version (e.g. `0.2.0`), or push a tag: `git tag -a v0.2.0 -m "NextPad 0.2.0" && git push origin v0.2.0`.
-2. The workflow builds and tests on Windows, macOS (Apple Silicon and Intel) and Linux, creates the installers and publishes them as a GitHub Release with generated release notes.
+2. The workflow builds and tests on Windows, macOS (Apple Silicon and Intel) and Linux, creates the installers and publishes them as a GitHub Release. The release notes come from the version's section in [CHANGELOG.md](CHANGELOG.md) (add it before releasing), or are generated if there is none.
 3. Running copies of NextPad will offer the update within a day.
 
 Versions with a suffix (e.g. `1.0.0-beta.1`) are published as pre-releases.

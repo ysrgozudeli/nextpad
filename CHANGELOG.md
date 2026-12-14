@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to NextPad are documented here.
+This project adheres to [Semantic Versioning](https://semver.org/).
+
+## [0.1.2] - 2026-12-14
+
+First release with installers.
+
+### Added
+- **Installers with a bundled Java runtime**: Windows (`.msi`), macOS (Apple Silicon and Intel `.dmg`) and Linux
+  (`.deb`, `.rpm`), plus a Windows portable `.zip` that runs without installing (e.g. on locked-down VDIs).
+- **Update check**: once a day and via *Help > Check for Updates*; offers the installer for your system.
+- **About** shows the version, the bundled Java runtime and links to maislog.dev, GitHub and the release notes.
+
+### Fixed
+- **Linux taskbar icon**: the desktop entry sets `StartupWMClass`, so the running window groups under the NextPad icon.
+
+### Security
+- Release builds refuse a bundled Java runtime older than 21.0.13.1 (Java4Shell, CVE-2026-114938, an OpenJDK
+  Base64 decoder flaw; NextPad decodes Base64 in the JWT tool and in drawings).
+
+## [0.1.0] - 2026-12-14
+
+First open-source release (Apache License 2.0).
+
+### Added
+- Notepad++-style column selection, find & replace, Markdown checklists, reorderable tabs.
+- Developer tools: JWT decoder, cron explainer, Mermaid preview.
+- Experimental drawing tabs.

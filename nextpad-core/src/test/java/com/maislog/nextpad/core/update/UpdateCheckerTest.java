@@ -20,7 +20,9 @@ class UpdateCheckerTest {
                 {"name": "NextPad-0.2.0-windows-x64.msi", "browser_download_url": "https://example.test/win.msi"},
                 {"name": "NextPad-0.2.0-macos-arm64.dmg", "browser_download_url": "https://example.test/mac-arm.dmg"},
                 {"name": "NextPad-0.2.0-macos-x64.dmg", "browser_download_url": "https://example.test/mac-x64.dmg"},
-                {"name": "NextPad-0.2.0-linux-amd64.deb", "browser_download_url": "https://example.test/linux.deb"}
+                {"name": "NextPad-0.2.0-linux-amd64.deb", "browser_download_url": "https://example.test/linux.deb"},
+                {"name": "NextPad-0.2.0-linux-x86_64.rpm", "browser_download_url": "https://example.test/linux.rpm"},
+                {"name": "NextPad-0.2.0-windows-x64-portable.zip", "browser_download_url": "https://example.test/portable.zip"}
               ]
             }
             """;
@@ -55,7 +57,7 @@ class UpdateCheckerTest {
         UpdateChecker.Release release = UpdateChecker.parse(RELEASE_JSON);
         assertEquals(Version.parse("0.2.0"), release.version());
         assertEquals("v0.2.0", release.tag());
-        assertEquals(4, release.assets().size());
+        assertEquals(6, release.assets().size());
         assertTrue(UpdateChecker.isNewer(release, Version.parse("0.1.0")));
         assertFalse(UpdateChecker.isNewer(release, Version.parse("0.2.0")));
     }
@@ -71,6 +73,8 @@ class UpdateCheckerTest {
                 UpdateChecker.installerFor(release, "Mac OS X", "x86_64").orElseThrow().downloadUrl());
         assertEquals("https://example.test/linux.deb",
                 UpdateChecker.installerFor(release, "Linux", "amd64").orElseThrow().downloadUrl());
+        assertEquals("https://example.test/linux.rpm",
+                UpdateChecker.installerFor(release, "Linux", "amd64", true).orElseThrow().downloadUrl());
         UpdateChecker.Release noAssets = new UpdateChecker.Release(release.version(), "v0.2.0", "", "", List.of());
         assertTrue(UpdateChecker.installerFor(noAssets, "Linux", "amd64").isEmpty());
     }

@@ -68,7 +68,13 @@ public final class AppDialog {
 
     /** A dialog with a custom icon on top (e.g. the app icon for "About"). */
     public static void message(Window owner, Node icon, String title, String message) {
-        show(owner, Kind.INFO, icon, title, message, List.of(new Choice("ok", "OK", ButtonStyle.PRIMARY)), "ok", "ok");
+        message(owner, icon, title, message, null);
+    }
+
+    /** Like {@link #message}, with extra content (e.g. links) below the message. */
+    public static void message(Window owner, Node icon, String title, String message, Node extra) {
+        show(owner, Kind.INFO, icon, title, message, extra,
+                List.of(new Choice("ok", "OK", ButtonStyle.PRIMARY)), "ok", "ok");
     }
 
     /** "Save changes to "x"?" with Save / Don't Save / Cancel. */
@@ -96,6 +102,12 @@ public final class AppDialog {
      * @return the id of the chosen button
      */
     public static String show(Window owner, Kind kind, Node icon, String title, String message,
+                              List<Choice> choices, String defaultId, String cancelId) {
+        return show(owner, kind, icon, title, message, null, choices, defaultId, cancelId);
+    }
+
+    /** As {@link #show(Window, Kind, Node, String, String, List, String, String)}, with extra content. */
+    public static String show(Window owner, Kind kind, Node icon, String title, String message, Node extra,
                               List<Choice> choices, String defaultId, String cancelId) {
         Stage stage = new Stage(StageStyle.TRANSPARENT);
         if (owner != null) {
@@ -131,6 +143,10 @@ public final class AppDialog {
             messageLabel.setAlignment(Pos.CENTER);
             messageLabel.setMaxWidth(CARD_WIDTH - 56);
             card.getChildren().add(messageLabel);
+        }
+
+        if (extra != null) {
+            card.getChildren().add(extra);
         }
 
         // Buttons: a destructive choice sits on the left, apart from the others (macOS/Office style).
