@@ -55,6 +55,8 @@ Column editing, find & replace, checklists, a JWT decoder, a cron explainer and 
 
 ### Drawing (experimental)
 - Drawing tabs (`Ctrl+Shift+N`, `.npdraw` files): pen, line, arrow, rectangle, ellipse, text and eraser tools
+- Toolbox of system components (user, UI, mobile, gateway, load balancer, cloud, service, backend, database, cache,
+  queue, storage) with labels; arrows attach to shapes and follow them
 - Outline/fill colours, line width, font size; insert, paste or drop images
 - Select, resize, group, reorder, copy/paste, undo/redo, export to PNG
 
@@ -152,7 +154,7 @@ nextpad/
 
 - Syntax highlighting and themes (light / dark)
 - Settings dialog and plugin system
-- The drawing features are planned to move into a separate diagramming tool
+- Drawing in NextPad stays basic (shapes, components, connected arrows); larger diagramming features go into a separate tool
 
 ## License
 

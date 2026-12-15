@@ -44,6 +44,17 @@ class DrawingDataTest {
     }
 
     @Test
+    void skipsShapeTypesFromANewerNextPad() {
+        String json = "{\"format\":\"nextpad-drawing\",\"version\":1,\"shapes\":["
+                + "{\"id\":\"a\",\"type\":\"HOLOGRAM\",\"points\":[]},"
+                + "{\"id\":\"b\",\"type\":\"GATEWAY\",\"color\":\"#000000\",\"points\":[{\"x\":0,\"y\":0},{\"x\":9,\"y\":9}]}]}";
+        List<Shape> shapes = DrawingData.fromJson(json);
+        assertEquals(1, shapes.size());
+        assertEquals(ShapeType.GATEWAY, shapes.get(0).type());
+        assertTrue(shapes.get(0).isNode());
+    }
+
+    @Test
     void fillColorAndStyleChanges() {
         Shape box = Shape.of(ShapeType.RECTANGLE, "#000000", 2, false, List.of(new Point(0, 0), new Point(10, 10)), null, 0);
         assertEquals("#000000", box.effectiveFillColor()); // old files: fill = outline colour

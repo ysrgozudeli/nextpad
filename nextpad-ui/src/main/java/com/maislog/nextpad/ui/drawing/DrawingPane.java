@@ -5,6 +5,7 @@ import com.maislog.nextpad.core.drawing.DrawingData;
 import com.maislog.nextpad.core.drawing.DrawingData.Point;
 import com.maislog.nextpad.core.drawing.DrawingData.Shape;
 import com.maislog.nextpad.core.drawing.DrawingData.ShapeType;
+import com.maislog.nextpad.core.drawing.Connectors;
 import com.maislog.nextpad.core.drawing.DrawingOps;
 import com.maislog.nextpad.ui.dialog.AppDialog;
 import javafx.application.Platform;
@@ -73,15 +74,25 @@ import java.util.Set;
  * eraser and select/move tools. The shapes are kept in the bound {@link Document}
  * as .npdraw JSON, so saving, the unsaved marker and Save All work like text tabs.
  *
- * <p>Keys (when the canvas has focus): V P L A R E T X select tools, Ctrl+Z / Ctrl+Y
- * undo/redo, Delete removes the selected shape, Esc deselects. Shift while drawing
- * snaps lines to 45 degrees and makes squares/circles.
+ * <p>System components (user, UI, gateway, service, database, ...) and rectangles/ellipses are
+ * "nodes": they carry a label (double-click or F2) and arrows drawn from/to them stay attached
+ * and follow them when they move.
+ *
+ * <p>The components are in the toolbox, a grey column docked on the right that the toolbox button
+ * opens and closes; click one to pick it, or drag it onto the canvas.
+ *
+ * <p>Keys (when the canvas has focus): V P L A R E T X select tools, S D Q C U W M G B components,
+ * Ctrl+Z / Ctrl+Y undo/redo, Delete removes the selected shape, Esc deselects, F2/Enter edits
+ * the label. Shift while drawing snaps lines to 45 degrees and makes squares/circles.
  */
 public class DrawingPane extends BorderPane {
 
     public enum Tool {
         SELECT("Select", "V"), PEN("Pen", "P"), LINE("Line", "L"), ARROW("Arrow", "A"),
-        RECTANGLE("Rectangle", "R"), ELLIPSE("Ellipse", "E"), TEXT("Text", "T"), ERASER("Eraser", "X");
+        RECTANGLE("Rectangle", "R"), ELLIPSE("Ellipse", "E"), TEXT("Text", "T"), ERASER("Eraser", "X"),
+        SERVICE("Service", "S"), DATABASE("Database", "D"), QUEUE("Queue", "Q"), CLOUD("Cloud", "C"),
+        ACTOR("User", "U"), UI("UI", "W"), MOBILE("Mobile", "M"), GATEWAY("Gateway", "G"),
+        LOAD_BALANCER("Load Balancer", null), BACKEND("Backend", "B"), CACHE("Cache", null), STORAGE("Storage", null);
 
         final String label;
         final String key;
@@ -90,6 +101,37 @@ public class DrawingPane extends BorderPane {
             this.label = label;
             this.key = key;
         }
+
+        /** The system-design components, offered in the toolbox; same names as their shape types. */
+        boolean isComponent() {
+            return ordinal() >= SERVICE.ordinal();
+        }
+
+        /** "Gateway (G)", or just the name for tools without a key. */
+        String labelWithKey() {
+            return key == null ? label : label + " (" + key + ")";
+        }
+    }
+
+    /** The toolbox sections, top to bottom. */
+    private static final List<Map.Entry<String, List<Tool>>> TOOLBOX_SECTIONS = List.of(
+            Map.entry("Clients", List.of(Tool.ACTOR, Tool.UI, Tool.MOBILE)),
+            Map.entry("Edge", List.of(Tool.GATEWAY, Tool.LOAD_BALANCER, Tool.CLOUD)),
+            Map.entry("Compute", List.of(Tool.SERVICE, Tool.BACKEND)),
+            Map.entry("Data", List.of(Tool.DATABASE, Tool.CACHE, Tool.QUEUE, Tool.STORAGE)));
+
+    /** Size of a component placed with a click (no drag). */
+    private static double[] defaultSize(ShapeType type) {
+        return switch (type) {
+            case DATABASE, CACHE, STORAGE -> new double[]{100, 80};
+            case CLOUD -> new double[]{140, 80};
+            case ACTOR -> new double[]{40, 70};
+            case UI -> new double[]{140, 90};
+            case MOBILE -> new double[]{64, 110};
+            case LOAD_BALANCER -> new double[]{90, 90};
+            case BACKEND -> new double[]{120, 80};
+            default -> new double[]{140, 60};
+        };
     }
 
     private static final double CANVAS_WIDTH = 2400;
@@ -100,7 +142,7 @@ public class DrawingPane extends BorderPane {
     private static final int MAX_UNDO = 200;
     private static final String FONT_FAMILY = "Segoe UI";
     private static final double HANDLE_SIZE = 8;
-    private static final DataFormat SHAPES_FORMAT = shapesFormat();
+    private static final DataFormat SHAPES_FORMAT = dataFormat("application/x-nextpad-shapes");
 
     private final Document document;
     private final Canvas canvas = new Canvas(CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -146,6 +188,21 @@ public class DrawingPane extends BorderPane {
     private Point lastDragPoint;
     private boolean gestureChanged;
     private TextField textEditor;
+    /** Editor for a node/arrow label or an existing text shape, and the id of that shape. */
+    private TextField labelEditor;
+    private String labelTargetId;
+    /** The node an arrow being drawn would attach to; highlighted. */
+    private String hoverNodeId;
+    /** Start node of the arrow being drawn. */
+    private String arrowFromId;
+    /** The toolbox: a grey column docked on the right of the canvas, with the components. */
+    private final ScrollPane toolboxColumn = new ScrollPane();
+    private final ToggleButton toolboxButton = new ToggleButton();
+    /** Whether the toolbox is open; shared, so a new drawing tab opens it like the last one. */
+    private static boolean toolboxOpen = true;
+    /** Icons only (narrow) instead of icons with names; shared like {@link #toolboxOpen}. */
+    private static boolean toolboxCompact = false;
+    private static final DataFormat COMPONENT_FORMAT = dataFormat("application/x-nextpad-component");
     private Runnable onChange = () -> { };
     private Runnable onStatusChange = () -> { };
 
@@ -188,6 +245,7 @@ public class DrawingPane extends BorderPane {
         scroll.setFocusTraversable(false);
         scroll.setStyle("-fx-background: #d9d9d9; -fx-background-color: #d9d9d9;");
         setCenter(scroll);
+        setRight(buildToolbox());
 
         selectTool(Tool.PEN);
         redraw();
@@ -253,11 +311,41 @@ public class DrawingPane extends BorderPane {
             ToggleButton button = new ToggleButton();
             button.setGraphic(DrawingIcons.forTool(t));
             button.setToggleGroup(group);
-            button.setTooltip(new Tooltip(t.label + " (" + t.key + ")"));
+            button.setTooltip(new Tooltip(t.labelWithKey()));
             button.setOnAction(e -> selectTool(t));
             toolButtons.put(t, button);
-            bar.getItems().add(button);
+            if (t.isComponent()) {
+                // Components live in the toolbox panel, with their names.
+                button.setText(t.label);
+                button.setGraphicTextGap(8);
+                button.setMaxWidth(Double.MAX_VALUE);
+                button.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+                button.setFocusTraversable(false); // keep keyboard focus on the canvas
+                button.setStyle("-fx-padding: 3 6 3 6;");
+                button.setTooltip(new Tooltip(t.labelWithKey() + " - drag it onto the canvas, or click it and then "
+                        + "click or drag on the canvas"));
+                button.setOnDragDetected(e -> {
+                    Dragboard db = button.startDragAndDrop(TransferMode.COPY);
+                    ClipboardContent content = new ClipboardContent();
+                    content.put(COMPONENT_FORMAT, t.name());
+                    db.setContent(content);
+                    db.setDragView(button.snapshot(null, null));
+                    e.consume();
+                });
+            } else {
+                bar.getItems().add(button);
+            }
         }
+        toolboxButton.setGraphic(DrawingIcons.toolbox());
+        toolboxButton.setTooltip(new Tooltip("Toolbox: system components (user, UI, gateway, service, database...)"));
+        toolboxButton.setSelected(toolboxOpen);
+        toolboxButton.selectedProperty().addListener((obs, was, is) -> {
+            toolboxOpen = is; // new drawing tabs open it the same way
+            toolboxColumn.setVisible(is);
+            toolboxColumn.setManaged(is); // a closed toolbox gives its room back to the canvas
+            focusCanvas();
+        });
+        bar.getItems().addAll(new Separator(), toolboxButton);
         // Keep one tool always selected.
         group.selectedToggleProperty().addListener((obs, old, now) -> {
             if (now == null && old != null) {
@@ -345,6 +433,100 @@ public class DrawingPane extends BorderPane {
         }
     }
 
+    /** The toolbox column: a title with a close button, then the components by section. */
+    private javafx.scene.Node buildToolbox() {
+        javafx.scene.control.Label title = new javafx.scene.control.Label("Components");
+        title.setStyle("-fx-font-weight: bold; -fx-text-fill: #333333;");
+        Button close = new Button("\u2715");
+        close.setFocusTraversable(false);
+        close.setTooltip(new Tooltip("Close the toolbox (reopen it with the toolbox button)"));
+        close.setStyle("-fx-background-color: transparent; -fx-padding: 0 4 0 4; -fx-font-size: 11px;");
+        close.setOnAction(e -> toolboxButton.setSelected(false));
+        // Wide (icons with names) or compact (icons only, names in the tooltips).
+        Button collapse = new Button();
+        collapse.setFocusTraversable(false);
+        collapse.setStyle("-fx-background-color: transparent; -fx-padding: 0 4 0 4; -fx-font-size: 13px;");
+        javafx.scene.layout.Region spacer = new javafx.scene.layout.Region();
+        javafx.scene.layout.HBox.setHgrow(spacer, javafx.scene.layout.Priority.ALWAYS);
+        javafx.scene.layout.HBox header = new javafx.scene.layout.HBox(title, spacer, collapse, close);
+        header.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+
+        javafx.scene.layout.VBox content = new javafx.scene.layout.VBox(3, header);
+        List<javafx.scene.Node> wideOnly = new ArrayList<>(List.of(title, close));
+        List<javafx.scene.Node> compactOnly = new ArrayList<>();
+        for (Map.Entry<String, List<Tool>> section : TOOLBOX_SECTIONS) {
+            javafx.scene.control.Label name = new javafx.scene.control.Label(section.getKey().toUpperCase(Locale.ROOT));
+            name.setStyle("-fx-text-fill: #6b6b6b; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 8 0 1 2;");
+            Separator line = new Separator(); // compact: sections are only separated by a line
+            line.setPadding(new javafx.geometry.Insets(4, 0, 2, 0));
+            content.getChildren().addAll(name, line);
+            wideOnly.add(name);
+            compactOnly.add(line);
+            for (Tool t : section.getValue()) {
+                content.getChildren().add(toolButtons.get(t));
+            }
+        }
+        javafx.scene.control.Label hint = new javafx.scene.control.Label(
+                "Drag onto the canvas, or click and then draw. Arrows drawn from or to a component stay attached.");
+        hint.setWrapText(true);
+        hint.setStyle("-fx-text-fill: #6b6b6b; -fx-font-size: 11px; -fx-padding: 10 0 0 2;");
+        content.getChildren().add(hint);
+        wideOnly.add(hint);
+        content.setStyle("-fx-background-color: #e6e6e6;");
+
+        Runnable applyMode = () -> {
+            boolean compact = toolboxCompact;
+            wideOnly.forEach(n -> { n.setVisible(!compact); n.setManaged(!compact); });
+            compactOnly.forEach(n -> { n.setVisible(compact); n.setManaged(compact); });
+            for (Map.Entry<String, List<Tool>> section : TOOLBOX_SECTIONS) {
+                for (Tool t : section.getValue()) {
+                    ToggleButton b = toolButtons.get(t);
+                    b.setContentDisplay(compact ? javafx.scene.control.ContentDisplay.GRAPHIC_ONLY
+                            : javafx.scene.control.ContentDisplay.LEFT);
+                    b.setAlignment(compact ? javafx.geometry.Pos.CENTER : javafx.geometry.Pos.CENTER_LEFT);
+                }
+            }
+            collapse.setText(compact ? "»" : "«");
+            collapse.setTooltip(new Tooltip(compact ? "Show names (wider toolbox)" : "Icons only (narrower toolbox)"));
+            header.setAlignment(compact ? javafx.geometry.Pos.CENTER : javafx.geometry.Pos.CENTER_LEFT);
+            content.setPadding(compact ? new javafx.geometry.Insets(6, 5, 6, 5) : new javafx.geometry.Insets(8));
+            double width = compact ? TOOLBOX_COMPACT_WIDTH : TOOLBOX_WIDTH;
+            toolboxColumn.setPrefWidth(width);
+            toolboxColumn.setMinWidth(width);
+            toolboxColumn.setMaxWidth(width);
+        };
+        collapse.setOnAction(e -> {
+            toolboxCompact = !toolboxCompact; // new drawing tabs use the same width
+            applyMode.run();
+            focusCanvas();
+        });
+
+        // Docked next to the canvas, so it never covers the drawing; scrolls when the window is low.
+        toolboxColumn.setContent(content);
+        toolboxColumn.setFitToWidth(true);
+        toolboxColumn.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        toolboxColumn.setFocusTraversable(false);
+        toolboxColumn.setStyle("-fx-background: #e6e6e6; -fx-background-color: #e6e6e6;"
+                + "-fx-border-color: #c4c4c4; -fx-border-width: 0 0 0 1;");
+        toolboxColumn.setVisible(toolboxOpen);
+        toolboxColumn.setManaged(toolboxOpen);
+        applyMode.run();
+        return toolboxColumn;
+    }
+
+    private static final double TOOLBOX_WIDTH = 156;
+    private static final double TOOLBOX_COMPACT_WIDTH = 48;
+
+    /** Places a component of its default size centred on {@code center}, selects it and opens its name editor. */
+    private void placeComponent(ShapeType type, Point center) {
+        double[] size = defaultSize(type);
+        double x = clamp(center.x() - size[0] / 2, 0, CANVAS_WIDTH - size[0]);
+        double y = clamp(center.y() - size[1] / 2, 0, CANVAS_HEIGHT - size[1]);
+        Shape component = newShape(type, List.of(new Point(x, y), new Point(x + size[0], y + size[1])));
+        addShape(component);
+        editLabel(component); // name it right away
+    }
+
     /** The bucket icon shows the current fill colour. */
     private void updateFillIcon() {
         fillBox.setGraphic(DrawingIcons.fill(fillColorPicker.getValue()));
@@ -377,7 +559,7 @@ public class DrawingPane extends BorderPane {
                     widthBox.getValue(),
                     fillable && fillBox.isSelected(),
                     fillable ? toHex(fillColorPicker.getValue()) : s.fillColor(),
-                    s.type() == ShapeType.TEXT ? fontSizeBox.getValue() : s.fontSize());
+                    hasFont(s.type()) ? fontSizeBox.getValue() : s.fontSize());
             if (!restyled.equals(s)) {
                 updated.set(i, restyled);
                 anyChange = true;
@@ -412,8 +594,8 @@ public class DrawingPane extends BorderPane {
                 fillBox.setSelected(s.filled());
                 fillColorPicker.setValue(Color.web(s.effectiveFillColor()));
             }
-            if (s.type() == ShapeType.TEXT) {
-                int size = (int) Math.round(s.fontSize());
+            if (hasFont(s.type())) {
+                int size = (int) Math.round(labelSize(s));
                 if (!fontSizeBox.getItems().contains(size)) {
                     fontSizeBox.getItems().add(size);
                     fontSizeBox.getItems().sort(Integer::compare);
@@ -429,6 +611,7 @@ public class DrawingPane extends BorderPane {
     public void selectTool(Tool newTool) {
         commitTextEditor();
         tool = newTool;
+        hoverNodeId = null;
         toolButtons.get(newTool).setSelected(true);
         if (newTool != Tool.SELECT) {
             selection.clear();
@@ -457,11 +640,17 @@ public class DrawingPane extends BorderPane {
         gestureChanged = false;
         switch (tool) {
             case SELECT -> {
+                if (e.getClickCount() == 2) {
+                    int hit = hitIndex(p);
+                    if (hit >= 0 && editLabel(shapes.get(hit))) {
+                        return;
+                    }
+                }
                 int handle = handleAt(p);
                 if (handle >= 0) {
                     resizeHandle = handle; // resize the selected shape(s)
                     if (hasOwnHandles(singleSelected())) {
-                        resizeOriginal = singleSelected();
+                        resizeOriginal = view(singleSelected()); // arrows: from where their ends are drawn
                     } else {
                         scaleOriginals = selectedShapes();
                         scaleBox = selectionBounds();
@@ -502,7 +691,15 @@ public class DrawingPane extends BorderPane {
                 preview = newShape(ShapeType.PEN, penPoints);
                 redraw();
             }
-            case LINE, ARROW, RECTANGLE, ELLIPSE -> {
+            case ARROW -> {
+                dragStart = p;
+                arrowFromId = idOf(nodeAt(p, null)); // starting on a node attaches the arrow to it
+                hoverNodeId = arrowFromId;
+                preview = newShape(ShapeType.ARROW, List.of(p, p)).withConnections(arrowFromId, null);
+                redraw();
+            }
+            case LINE, RECTANGLE, ELLIPSE,
+                 SERVICE, DATABASE, QUEUE, CLOUD, ACTOR, UI, MOBILE, GATEWAY, LOAD_BALANCER, BACKEND, CACHE, STORAGE -> {
                 dragStart = p;
                 preview = newShape(shapeType(tool), List.of(p, p));
                 redraw();
@@ -526,7 +723,17 @@ public class DrawingPane extends BorderPane {
                     }
                     int index = indexOf(resizeOriginal.id());
                     if (index >= 0) {
-                        shapes.set(index, resized(resizeOriginal, resizeHandle, p, e.isShiftDown()));
+                        Shape result = resized(resizeOriginal, resizeHandle, p, e.isShiftDown());
+                        if (result.type() == ShapeType.ARROW) {
+                            // Dropping an arrow end on a node attaches it; elsewhere it comes loose.
+                            String other = resizeHandle == 0 ? resizeOriginal.toId() : resizeOriginal.fromId();
+                            Shape node = nodeAt(p, other);
+                            hoverNodeId = idOf(node);
+                            result = resizeHandle == 0
+                                    ? result.withConnections(idOf(node), resizeOriginal.toId())
+                                    : result.withConnections(resizeOriginal.fromId(), idOf(node));
+                        }
+                        shapes.set(index, result);
                     }
                     redraw();
                 } else if (resizeHandle >= 0 && scaleOriginals != null) {
@@ -543,6 +750,10 @@ public class DrawingPane extends BorderPane {
                     if (!gestureChanged) {
                         pushUndo(); // one undo step per move
                         gestureChanged = true;
+                        // An arrow moved without its nodes comes loose from them.
+                        List<Shape> detached = Connectors.detachFromStaying(shapes, selection);
+                        shapes.clear();
+                        shapes.addAll(detached);
                     }
                     double dx = p.x() - lastDragPoint.x();
                     double dy = p.y() - lastDragPoint.y();
@@ -565,7 +776,17 @@ public class DrawingPane extends BorderPane {
                     }
                 }
             }
-            case LINE, ARROW, RECTANGLE, ELLIPSE -> {
+            case ARROW -> {
+                if (dragStart != null) {
+                    Shape target = nodeAt(p, arrowFromId);
+                    hoverNodeId = target != null ? target.id() : arrowFromId;
+                    Point end = e.isShiftDown() && target == null ? constrain(dragStart, p, tool) : p;
+                    preview = newShape(ShapeType.ARROW, List.of(dragStart, end)).withConnections(arrowFromId, idOf(target));
+                    redraw();
+                }
+            }
+            case LINE, RECTANGLE, ELLIPSE,
+                 SERVICE, DATABASE, QUEUE, CLOUD, ACTOR, UI, MOBILE, GATEWAY, LOAD_BALANCER, BACKEND, CACHE, STORAGE -> {
                 if (dragStart != null) {
                     Point end = e.isShiftDown() ? constrain(dragStart, p, tool) : p;
                     preview = newShape(shapeType(tool), List.of(dragStart, end));
@@ -584,6 +805,7 @@ public class DrawingPane extends BorderPane {
         switch (tool) {
             case SELECT -> {
                 lastDragPoint = null;
+                hoverNodeId = null;
                 resizeHandle = -1;
                 resizeOriginal = null;
                 scaleOriginals = null;
@@ -592,7 +814,7 @@ public class DrawingPane extends BorderPane {
                     Bounds area = box(marqueeStart, marqueeEnd);
                     if (area.getWidth() > 2 || area.getHeight() > 2) {
                         List<String> inside = new ArrayList<>();
-                        for (Shape s : shapes) {
+                        for (Shape s : views()) {
                             Bounds b = bounds(s);
                             if (area.contains(b.getMinX(), b.getMinY()) && area.contains(b.getMaxX(), b.getMaxY())) {
                                 inside.add(s.id());
@@ -629,7 +851,24 @@ public class DrawingPane extends BorderPane {
                 }
                 preview = null;
                 dragStart = null;
+                arrowFromId = null;
+                hoverNodeId = null;
                 redraw();
+            }
+            case SERVICE, DATABASE, QUEUE, CLOUD, ACTOR, UI, MOBILE, GATEWAY, LOAD_BALANCER, BACKEND, CACHE, STORAGE -> {
+                if (preview != null) {
+                    Point a = preview.points().get(0);
+                    Point b = preview.points().get(1);
+                    Shape component = preview;
+                    preview = null;
+                    dragStart = null;
+                    if (Math.abs(b.x() - a.x()) < 8 || Math.abs(b.y() - a.y()) < 8) {
+                        placeComponent(component.type(), a); // a click: default size, centred on the click
+                    } else {
+                        addShape(component);
+                        editLabel(component); // name it right away
+                    }
+                }
             }
             case ERASER -> {
                 if (gestureChanged) {
@@ -647,7 +886,9 @@ public class DrawingPane extends BorderPane {
                 pushUndo(); // one undo step per eraser stroke
                 gestureChanged = true;
             }
-            shapes.remove(index);
+            List<Shape> rest = Connectors.delete(shapes, Set.of(shapes.get(index).id()));
+            shapes.clear();
+            shapes.addAll(rest);
             redraw();
         }
     }
@@ -655,7 +896,7 @@ public class DrawingPane extends BorderPane {
     // ------------------------------------------------------------------ keyboard
 
     private void onKeyPressed(KeyEvent e) {
-        if (textEditor != null || e.getTarget() instanceof javafx.scene.control.TextInputControl) {
+        if (textEditor != null || labelEditor != null || e.getTarget() instanceof javafx.scene.control.TextInputControl) {
             return; // keys belong to the text being typed
         }
         KeyCode code = e.getCode();
@@ -700,6 +941,9 @@ public class DrawingPane extends BorderPane {
         }
         if ((code == KeyCode.DELETE || code == KeyCode.BACK_SPACE) && !selection.isEmpty()) {
             deleteSelection();
+            e.consume();
+        } else if ((code == KeyCode.F2 || code == KeyCode.ENTER) && singleSelected() != null) {
+            editLabel(singleSelected());
             e.consume();
         } else if (code == KeyCode.ESCAPE) {
             selection.clear();
@@ -748,7 +992,97 @@ public class DrawingPane extends BorderPane {
         Platform.runLater(field::requestFocus);
     }
 
+    /**
+     * Opens an editor for the label of a node or arrow, or for the text of a text shape.
+     * Returns false for shapes without text (pen, line, image).
+     */
+    private boolean editLabel(Shape shape) {
+        boolean isText = shape.type() == ShapeType.TEXT;
+        if (!isText && !shape.isNode() && shape.type() != ShapeType.ARROW) {
+            return false;
+        }
+        commitTextEditor();
+        Shape drawn = view(shape);
+        double fontSize = isText ? shape.fontSize() : labelSize(shape);
+        TextField field = new TextField(isText ? shape.text() : shape.label() == null ? "" : shape.label());
+        field.setFont(Font.font(FONT_FAMILY, fontSize));
+        field.setStyle("-fx-background-color: rgba(255,255,255,0.95); -fx-border-color: #4a90d9; -fx-padding: 0 2 0 2;"
+                + "-fx-text-fill: " + shape.color() + ";" + (isText ? "" : "-fx-alignment: center;"));
+        double width = isText ? Math.max(160, bounds(drawn).getWidth() + 40)
+                : Math.max(120, shape.isNode() ? bounds(drawn).getWidth() : 0);
+        field.setPrefWidth(width);
+        double height = fontSize * 1.5 + 4;
+        if (isText) {
+            field.relocate(drawn.points().get(0).x() - 3, drawn.points().get(0).y() - 2);
+        } else {
+            Point c = labelCenter(drawn);
+            field.relocate(c.x() - width / 2, c.y() - height / 2);
+        }
+        field.setOnKeyPressed(k -> {
+            if (k.getCode() == KeyCode.ENTER) {
+                commitLabelEditor();
+                focusCanvas();
+                k.consume();
+            } else if (k.getCode() == KeyCode.ESCAPE) {
+                surface.getChildren().remove(field);
+                labelEditor = null;
+                focusCanvas();
+                k.consume();
+            }
+        });
+        field.focusedProperty().addListener((obs, was, is) -> {
+            if (!is && labelEditor == field) {
+                Platform.runLater(this::commitLabelEditor);
+            }
+        });
+        labelEditor = field;
+        labelTargetId = shape.id();
+        surface.getChildren().add(field);
+        Platform.runLater(() -> {
+            field.requestFocus();
+            field.selectAll();
+        });
+        return true;
+    }
+
+    /** Applies the label (or text) being edited, as one undo step. Empty text removes a text shape. */
+    private void commitLabelEditor() {
+        TextField field = labelEditor;
+        if (field == null) {
+            return;
+        }
+        labelEditor = null;
+        surface.getChildren().remove(field);
+        int index = indexOf(labelTargetId);
+        if (index < 0) {
+            return;
+        }
+        Shape s = shapes.get(index);
+        String value = field.getText() == null ? "" : field.getText().strip();
+        if (s.type() == ShapeType.TEXT) {
+            if (value.equals(s.text())) {
+                return;
+            }
+            pushUndo();
+            if (value.isEmpty()) {
+                shapes.remove(index);
+                selection.remove(s.id());
+            } else {
+                shapes.set(index, s.withText(value));
+            }
+        } else {
+            Shape labelled = s.withLabel(value);
+            if (labelled.equals(s)) {
+                return;
+            }
+            pushUndo();
+            shapes.set(index, labelled);
+        }
+        changed();
+    }
+
     private void commitTextEditor() {
+        commitLabelEditor();
         TextField field = textEditor;
         if (field == null) {
             return;
@@ -764,6 +1098,10 @@ public class DrawingPane extends BorderPane {
     }
 
     private void cancelTextEditor() {
+        if (labelEditor != null) {
+            surface.getChildren().remove(labelEditor);
+            labelEditor = null;
+        }
         if (textEditor != null) {
             surface.getChildren().remove(textEditor);
             textEditor = null;
@@ -777,7 +1115,49 @@ public class DrawingPane extends BorderPane {
         return Shape.of(type, toHex(colorPicker.getValue()), widthBox.getValue(),
                 fillable && fillBox.isSelected(), points, null, 0)
                 .withStyle(toHex(colorPicker.getValue()), widthBox.getValue(), fillable && fillBox.isSelected(),
-                        fillable ? toHex(fillColorPicker.getValue()) : null, 0);
+                        fillable ? toHex(fillColorPicker.getValue()) : null,
+                        hasFont(type) ? fontSizeBox.getValue() : 0);
+    }
+
+    /** Text shapes, and shapes with a label (nodes and arrows), have a font size. */
+    private static boolean hasFont(ShapeType type) {
+        return type == ShapeType.TEXT || type == ShapeType.ARROW || type.isNode();
+    }
+
+    private static final double DEFAULT_LABEL_SIZE = 14;
+
+    private static double labelSize(Shape s) {
+        return s.fontSize() > 0 ? s.fontSize() : DEFAULT_LABEL_SIZE;
+    }
+
+    /** The shape as drawn: attached arrow ends sit on their nodes. */
+    private Shape view(Shape s) {
+        return Connectors.resolve(Connectors.byId(shapes), s);
+    }
+
+    /** All shapes as drawn, in paint order. */
+    private List<Shape> views() {
+        Map<String, Shape> byId = Connectors.byId(shapes);
+        return shapes.stream().map(s -> Connectors.resolve(byId, s)).toList();
+    }
+
+    /** The topmost node at {@code p} (inside it, or on its outline), other than {@code exceptId}. */
+    private Shape nodeAt(Point p, String exceptId) {
+        for (int i = shapes.size() - 1; i >= 0; i--) {
+            Shape s = shapes.get(i);
+            if (s.isNode() && !s.id().equals(exceptId)) {
+                Bounds b = box(s.points().get(0), s.points().get(1));
+                if (p.x() >= b.getMinX() - HIT_TOLERANCE && p.x() <= b.getMaxX() + HIT_TOLERANCE
+                        && p.y() >= b.getMinY() - HIT_TOLERANCE && p.y() <= b.getMaxY() + HIT_TOLERANCE) {
+                    return s;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String idOf(Shape s) {
+        return s == null ? null : s.id();
     }
 
     private void addShape(Shape shape) {
@@ -829,6 +1209,10 @@ public class DrawingPane extends BorderPane {
     }
 
     private void changed() {
+        // Attached arrows store where they are drawn, so a copy or a detached end keeps its place.
+        List<Shape> synced = Connectors.sync(shapes);
+        shapes.clear();
+        shapes.addAll(synced);
         redraw();
         document.setContent(DrawingData.toJson(shapes));
         onChange.run();
@@ -850,15 +1234,24 @@ public class DrawingPane extends BorderPane {
         for (double y = GRID; y < CANVAS_HEIGHT; y += GRID) {
             gc.strokeLine(0, y + 0.5, CANVAS_WIDTH, y + 0.5);
         }
-        for (Shape s : shapes) {
+        List<Shape> drawn = views();
+        for (Shape s : drawn) {
             drawShape(gc, s);
         }
+        if (hoverNodeId != null && indexOf(hoverNodeId) >= 0) {
+            // The node an arrow end would attach to.
+            Shape node = shapes.get(indexOf(hoverNodeId));
+            Bounds b = box(node.points().get(0), node.points().get(1));
+            gc.setStroke(Color.web("#2f80ed", 0.55));
+            gc.setLineWidth(4);
+            gc.strokeRoundRect(b.getMinX() - 5, b.getMinY() - 5, b.getWidth() + 10, b.getHeight() + 10, 10, 10);
+        }
         if (preview != null) {
-            drawShape(gc, preview);
+            drawShape(gc, view(preview));
         }
         // One dashed frame per selected shape, or per group.
         Map<String, Bounds> frames = new java.util.LinkedHashMap<>();
-        for (Shape s : shapes) {
+        for (Shape s : drawn) {
             if (selection.contains(s.id())) {
                 frames.merge(s.groupId() != null ? s.groupId() : s.id(), bounds(s), DrawingPane::union);
             }
@@ -911,7 +1304,14 @@ public class DrawingPane extends BorderPane {
                 gc.stroke();
             }
             case LINE -> gc.strokeLine(pts.get(0).x(), pts.get(0).y(), pts.get(1).x(), pts.get(1).y());
-            case ARROW -> drawArrow(gc, pts.get(0), pts.get(1), w);
+            case ARROW -> {
+                drawArrow(gc, pts.get(0), pts.get(1), w);
+                drawLabel(gc, s);
+            }
+            case SERVICE, DATABASE, QUEUE, CLOUD, ACTOR, UI, MOBILE, GATEWAY, LOAD_BALANCER, BACKEND, CACHE, STORAGE -> {
+                drawComponent(gc, s, box(pts.get(0), pts.get(1)));
+                drawLabel(gc, s);
+            }
             case RECTANGLE -> {
                 Bounds b = box(pts.get(0), pts.get(1));
                 if (s.filled()) {
@@ -919,6 +1319,7 @@ public class DrawingPane extends BorderPane {
                     gc.fillRect(b.getMinX(), b.getMinY(), b.getWidth(), b.getHeight());
                 }
                 gc.strokeRect(b.getMinX(), b.getMinY(), b.getWidth(), b.getHeight());
+                drawLabel(gc, s);
             }
             case ELLIPSE -> {
                 Bounds b = box(pts.get(0), pts.get(1));
@@ -927,6 +1328,7 @@ public class DrawingPane extends BorderPane {
                     gc.fillOval(b.getMinX(), b.getMinY(), b.getWidth(), b.getHeight());
                 }
                 gc.strokeOval(b.getMinX(), b.getMinY(), b.getWidth(), b.getHeight());
+                drawLabel(gc, s);
             }
             case IMAGE -> {
                 Bounds b = box(pts.get(0), pts.get(1));
@@ -943,10 +1345,209 @@ public class DrawingPane extends BorderPane {
             }
             case TEXT -> {
                 gc.setFont(Font.font(FONT_FAMILY, s.fontSize()));
+                gc.setTextAlign(javafx.scene.text.TextAlignment.LEFT);
                 gc.setTextBaseline(VPos.TOP);
                 gc.fillText(s.text(), pts.get(0).x(), pts.get(0).y());
             }
         }
+    }
+
+    /**
+     * System components: service (rounded box), database (cylinder), queue (lying cylinder),
+     * cloud and user (stick figure). They are opaque: white inside unless a fill colour is on.
+     */
+    private static void drawComponent(GraphicsContext gc, Shape s, Bounds b) {
+        Color fill = s.filled() ? Color.web(s.effectiveFillColor()) : Color.WHITE;
+        double x = b.getMinX(), y = b.getMinY(), w = b.getWidth(), h = b.getHeight();
+        gc.setFill(fill);
+        switch (s.type()) {
+            case SERVICE -> {
+                double arc = Math.min(24, Math.min(w, h) / 2);
+                gc.fillRoundRect(x, y, w, h, arc, arc);
+                gc.strokeRoundRect(x, y, w, h, arc, arc);
+            }
+            case DATABASE -> {
+                double eh = cylinderCap(w, h);
+                gc.fillRect(x, y + eh / 2, w, h - eh);
+                gc.fillOval(x, y + h - eh, w, eh);
+                gc.strokeArc(x, y + h - eh, w, eh, 180, 180, javafx.scene.shape.ArcType.OPEN);
+                gc.strokeLine(x, y + eh / 2, x, y + h - eh / 2);
+                gc.strokeLine(x + w, y + eh / 2, x + w, y + h - eh / 2);
+                gc.fillOval(x, y, w, eh);
+                gc.strokeOval(x, y, w, eh);
+            }
+            case QUEUE -> {
+                double ew = Math.min(w * 0.3, Math.max(8, h * 0.4)); // width of the end ellipses
+                gc.fillRect(x + ew / 2, y, w - ew, h);
+                gc.fillOval(x, y, ew, h);
+                gc.strokeArc(x, y, ew, h, 90, 180, javafx.scene.shape.ArcType.OPEN);
+                gc.strokeLine(x + ew / 2, y, x + w - ew / 2, y);
+                gc.strokeLine(x + ew / 2, y + h, x + w - ew / 2, y + h);
+                gc.fillOval(x + w - ew, y, ew, h);
+                gc.strokeOval(x + w - ew, y, ew, h);
+            }
+            case CLOUD -> {
+                // Outline designed in a 100 x 60 box, scaled to the shape.
+                double sx = w / 100, sy = h / 60;
+                double[][] c = {
+                        {22, 58}, {6, 58, 0, 44, 10, 36}, {2, 22, 18, 12, 30, 18}, {36, 2, 62, 0, 68, 14},
+                        {80, 4, 98, 14, 90, 30}, {102, 38, 96, 58, 80, 58}};
+                gc.beginPath();
+                gc.moveTo(x + c[0][0] * sx, y + c[0][1] * sy);
+                for (int i = 1; i < c.length; i++) {
+                    gc.bezierCurveTo(x + c[i][0] * sx, y + c[i][1] * sy, x + c[i][2] * sx, y + c[i][3] * sy,
+                            x + c[i][4] * sx, y + c[i][5] * sy);
+                }
+                gc.closePath();
+                gc.fill();
+                gc.stroke();
+            }
+            case ACTOR -> {
+                double cx = x + w / 2;
+                double r = Math.min(w * 0.22, h * 0.13);
+                double neck = y + 2 * r;
+                double hip = y + h * 0.62;
+                gc.fillOval(cx - r, y, 2 * r, 2 * r);
+                gc.strokeOval(cx - r, y, 2 * r, 2 * r);
+                gc.strokeLine(cx, neck, cx, hip);
+                gc.strokeLine(x + w * 0.1, neck + h * 0.12, x + w * 0.9, neck + h * 0.12);
+                gc.strokeLine(cx, hip, x + w * 0.15, y + h);
+                gc.strokeLine(cx, hip, x + w * 0.85, y + h);
+            }
+            case UI -> { // a browser window
+                double bar = uiBar(h);
+                gc.fillRect(x, y, w, h);
+                gc.strokeRect(x, y, w, h);
+                gc.strokeLine(x, y + bar, x + w, y + bar);
+                double d = Math.max(3, bar * 0.36);
+                for (int i = 0; i < 3; i++) {
+                    gc.strokeOval(x + 6 + i * (d + 4), y + (bar - d) / 2, d, d);
+                }
+            }
+            case MOBILE -> { // a phone
+                double arc = Math.min(18, w * 0.3);
+                gc.fillRoundRect(x, y, w, h, arc, arc);
+                gc.strokeRoundRect(x, y, w, h, arc, arc);
+                double top = Math.min(14, h * 0.12);
+                gc.strokeLine(x, y + top, x + w, y + top);
+                gc.strokeLine(x, y + h - top, x + w, y + h - top);
+                gc.strokeLine(x + w * 0.4, y + top / 2, x + w * 0.6, y + top / 2);
+            }
+            case GATEWAY -> { // a hexagon
+                double in = Math.min(h / 2, w / 4) * 0.7;
+                double[] xs = {x + in, x + w - in, x + w, x + w - in, x + in, x};
+                double[] ys = {y, y, y + h / 2, y + h, y + h, y + h / 2};
+                gc.fillPolygon(xs, ys, 6);
+                gc.strokePolygon(xs, ys, 6);
+            }
+            case LOAD_BALANCER -> { // a circle with one line fanning out into three
+                gc.fillOval(x, y, w, h);
+                gc.strokeOval(x, y, w, h);
+                double cx = x + w / 2;
+                double top = y + h * 0.16;
+                double fork = y + h * 0.28;
+                double end = y + h * 0.42;
+                gc.strokeLine(cx, top, cx, fork);
+                gc.strokeLine(cx, fork, cx - w * 0.17, end);
+                gc.strokeLine(cx, fork, cx, end);
+                gc.strokeLine(cx, fork, cx + w * 0.17, end);
+            }
+            case BACKEND -> { // a server: drive bays with status lights on top
+                double arc = Math.min(8, Math.min(w, h) / 4);
+                gc.fillRoundRect(x, y, w, h, arc, arc);
+                gc.strokeRoundRect(x, y, w, h, arc, arc);
+                double bay = Math.min(14, h * 0.2);
+                for (int i = 1; i <= 2; i++) {
+                    gc.strokeLine(x, y + bay * i, x + w, y + bay * i);
+                    gc.strokeOval(x + w - 12, y + bay * (i - 0.5) - 2, 4, 4);
+                }
+            }
+            case CACHE -> { // a database with a lightning bolt
+                double eh = cylinderCap(w, h);
+                gc.fillRect(x, y + eh / 2, w, h - eh);
+                gc.fillOval(x, y + h - eh, w, eh);
+                gc.strokeArc(x, y + h - eh, w, eh, 180, 180, javafx.scene.shape.ArcType.OPEN);
+                gc.strokeLine(x, y + eh / 2, x, y + h - eh / 2);
+                gc.strokeLine(x + w, y + eh / 2, x + w, y + h - eh / 2);
+                gc.fillOval(x, y, w, eh);
+                gc.strokeOval(x, y, w, eh);
+                double bx = x + w - 16, by = y + eh + 3;
+                double[] xs = {bx + 6, bx, bx + 4, bx + 2, bx + 9, bx + 5};
+                double[] ys = {by, by + 9, by + 9, by + 16, by + 6, by + 6};
+                gc.setFill(Color.web("#f5c242"));
+                gc.fillPolygon(xs, ys, 6);
+                double lw = gc.getLineWidth();
+                gc.setLineWidth(1);
+                gc.strokePolygon(xs, ys, 6);
+                gc.setLineWidth(lw);
+            }
+            case STORAGE -> { // a bucket: open top, narrowing towards the bottom
+                double eh = cylinderCap(w, h);
+                double in = w * 0.12;
+                double[] xs = {x, x + w, x + w - in, x + in};
+                double[] ys = {y + eh / 2, y + eh / 2, y + h - eh / 2, y + h - eh / 2};
+                gc.fillPolygon(xs, ys, 4);
+                gc.fillOval(x + in, y + h - eh, w - 2 * in, eh);
+                gc.strokeArc(x + in, y + h - eh, w - 2 * in, eh, 180, 180, javafx.scene.shape.ArcType.OPEN);
+                gc.strokeLine(x, y + eh / 2, x + in, y + h - eh / 2);
+                gc.strokeLine(x + w, y + eh / 2, x + w - in, y + h - eh / 2);
+                gc.fillOval(x, y, w, eh);
+                gc.strokeOval(x, y, w, eh);
+            }
+            default -> { }
+        }
+    }
+
+    /** Height of a browser window's title bar. */
+    private static double uiBar(double h) {
+        return Math.min(18, Math.max(10, h * 0.2));
+    }
+
+    /** Height of the ellipses closing a cylinder (database, cache, bucket). */
+    private static double cylinderCap(double w, double h) {
+        return Math.min(h * 0.3, Math.max(8, w * 0.25));
+    }
+
+    /** Where a shape's label is centred: in the node (users: below it), or halfway along an arrow. */
+    private static Point labelCenter(Shape s) {
+        List<Point> pts = s.points();
+        if (s.type() == ShapeType.ARROW || s.type() == ShapeType.LINE) {
+            return new Point((pts.get(0).x() + pts.get(1).x()) / 2, (pts.get(0).y() + pts.get(1).y()) / 2);
+        }
+        Bounds b = box(pts.get(0), pts.get(1));
+        return switch (s.type()) {
+            case ACTOR -> new Point(b.getCenterX(), b.getMaxY() + 4 + labelSize(s) * 0.7);
+            case DATABASE, CACHE, STORAGE -> new Point(b.getCenterX(), b.getCenterY() + cylinderCap(b.getWidth(), b.getHeight()) / 4);
+            case UI -> new Point(b.getCenterX(), b.getCenterY() + uiBar(b.getHeight()) / 2);
+            case LOAD_BALANCER -> new Point(b.getCenterX(), b.getMinY() + b.getHeight() * 0.64);
+            case BACKEND -> new Point(b.getCenterX(), b.getMinY() + 2 * Math.min(14, b.getHeight() * 0.2)
+                    + (b.getHeight() - 2 * Math.min(14, b.getHeight() * 0.2)) / 2);
+            case QUEUE -> new Point(b.getCenterX() - Math.min(b.getWidth() * 0.3, Math.max(8, b.getHeight() * 0.4)) / 4, b.getCenterY());
+            case CLOUD -> new Point(b.getCenterX(), b.getMinY() + b.getHeight() * 0.58);
+            default -> new Point(b.getCenterX(), b.getCenterY());
+        };
+    }
+
+    /** Draws the label centred; on an arrow, on a white patch so the line does not cross the text. */
+    private static void drawLabel(GraphicsContext gc, Shape s) {
+        if (s.label() == null || s.label().isBlank()) {
+            return;
+        }
+        Font font = Font.font(FONT_FAMILY, labelSize(s));
+        Point c = labelCenter(s);
+        if (s.type() == ShapeType.ARROW) {
+            Text t = new Text(s.label());
+            t.setFont(font);
+            Bounds tb = t.getLayoutBounds();
+            gc.setFill(Color.WHITE);
+            gc.fillRect(c.x() - tb.getWidth() / 2 - 3, c.y() - tb.getHeight() / 2, tb.getWidth() + 6, tb.getHeight());
+        }
+        gc.setFill(Color.web(s.color()));
+        gc.setFont(font);
+        gc.setTextAlign(javafx.scene.text.TextAlignment.CENTER);
+        gc.setTextBaseline(VPos.CENTER);
+        gc.fillText(s.label(), c.x(), c.y());
+        gc.setTextAlign(javafx.scene.text.TextAlignment.LEFT);
     }
 
     private static void drawArrow(GraphicsContext gc, Point from, Point to, double w) {
@@ -1012,7 +1613,9 @@ public class DrawingPane extends BorderPane {
             return;
         }
         pushUndo();
-        shapes.removeIf(x -> selection.contains(x.id()));
+        List<Shape> rest = Connectors.delete(shapes, selection); // attached arrows stay, detached
+        shapes.clear();
+        shapes.addAll(rest);
         selection.clear();
         changed();
     }
@@ -1032,14 +1635,13 @@ public class DrawingPane extends BorderPane {
         }
     }
 
-    /** Adds copies (new ids, own groups) offset by 20px, and selects them. */
+    /**
+     * Adds copies (new ids, own groups, connections between the copies) offset by 20px, and selects them.
+     */
     private void addCopies(List<Shape> originals) {
-        Map<String, String> newGroups = new java.util.HashMap<>();
         List<String> ids = new ArrayList<>();
         pushUndo();
-        for (Shape s : originals) {
-            String group = s.groupId() == null ? null : newGroups.computeIfAbsent(s.groupId(), g -> "g" + DrawingData.newId());
-            Shape copy = s.withId(DrawingData.newId()).withGroup(group).translate(20, 20);
+        for (Shape copy : Connectors.copies(originals, 20, 20)) {
             shapes.add(copy);
             ids.add(copy.id());
         }
@@ -1103,6 +1705,8 @@ public class DrawingPane extends BorderPane {
                 menuItem("Paste", "Ctrl+V", false, this::paste),
                 menuItem("Duplicate", "Ctrl+D", none, this::duplicateSelection),
                 menuItem("Delete", "Del", none, this::deleteSelection),
+                menuItem("Edit Label", "F2", singleSelected() == null || !hasFont(singleSelected().type()),
+                        () -> editLabel(singleSelected())),
                 new javafx.scene.control.SeparatorMenuItem(),
                 menuItem("Bring to Front", "Ctrl+Shift+]", none, this::bringToFront),
                 menuItem("Bring Forward", "Ctrl+]", none, () -> reorder(DrawingOps::bringForward)),
@@ -1195,7 +1799,7 @@ public class DrawingPane extends BorderPane {
     private List<Point> selectionHandles() {
         Shape single = singleSelected();
         if (hasOwnHandles(single)) {
-            return handles(single);
+            return handles(view(single));
         }
         Bounds b = selectionBounds();
         if (b == null) {
@@ -1208,6 +1812,7 @@ public class DrawingPane extends BorderPane {
     private Bounds selectionBounds() {
         Bounds result = null;
         for (Shape s : selectedShapes()) {
+            s = view(s);
             result = result == null ? bounds(s) : union(result, bounds(s));
         }
         return result;
@@ -1305,6 +1910,15 @@ public class DrawingPane extends BorderPane {
 
     /** Select tool: resize cursors over handles, move cursor over shapes. */
     private void onMoved(MouseEvent e) {
+        if (tool == Tool.ARROW) {
+            // Show which node an arrow started here would attach to.
+            String over = idOf(nodeAt(new Point(e.getX(), e.getY()), null));
+            if (!java.util.Objects.equals(over, hoverNodeId)) {
+                hoverNodeId = over;
+                redraw();
+            }
+            return;
+        }
         if (tool != Tool.SELECT) {
             return;
         }
@@ -1512,7 +2126,7 @@ public class DrawingPane extends BorderPane {
     private void onDragOver(DragEvent e) {
         Dragboard db = e.getDragboard();
         boolean imageFile = db.hasFiles() && db.getFiles().stream().anyMatch(f -> imageMimeType(f.getName()) != null);
-        if (imageFile || db.hasImage()) {
+        if (imageFile || db.hasImage() || db.hasContent(COMPONENT_FORMAT)) {
             e.acceptTransferModes(TransferMode.COPY);
         }
         e.consume();
@@ -1522,6 +2136,13 @@ public class DrawingPane extends BorderPane {
         Dragboard db = e.getDragboard();
         Point at = new Point(e.getX(), e.getY());
         boolean done = false;
+        if (db.hasContent(COMPONENT_FORMAT)) { // dragged from the toolbox
+            commitTextEditor();
+            placeComponent(ShapeType.valueOf((String) db.getContent(COMPONENT_FORMAT)), at);
+            e.setDropCompleted(true);
+            e.consume();
+            return;
+        }
         try {
             if (db.hasFiles()) {
                 for (File f : db.getFiles()) {
@@ -1543,8 +2164,7 @@ public class DrawingPane extends BorderPane {
         e.consume();
     }
 
-    private static DataFormat shapesFormat() {
-        String mime = "application/x-nextpad-shapes";
+    private static DataFormat dataFormat(String mime) {
         DataFormat existing = DataFormat.lookupMimeType(mime);
         return existing != null ? existing : new DataFormat(mime);
     }
@@ -1553,7 +2173,7 @@ public class DrawingPane extends BorderPane {
 
     private int hitIndex(Point p) {
         for (int i = shapes.size() - 1; i >= 0; i--) {
-            if (hits(shapes.get(i), p)) {
+            if (hits(view(shapes.get(i)), p)) {
                 return i;
             }
         }
@@ -1563,6 +2183,7 @@ public class DrawingPane extends BorderPane {
     private static boolean hits(Shape s, Point p) {
         double tol = HIT_TOLERANCE + s.strokeWidth() / 2;
         List<Point> pts = s.points();
+        boolean solid = s.filled() || s.label() != null; // a labelled box can be picked by its inside
         switch (s.type()) {
             case PEN -> {
                 for (int i = 1; i < pts.size(); i++) {
@@ -1579,7 +2200,7 @@ public class DrawingPane extends BorderPane {
                 Bounds b = box(pts.get(0), pts.get(1));
                 boolean inOuter = p.x() >= b.getMinX() - tol && p.x() <= b.getMaxX() + tol
                         && p.y() >= b.getMinY() - tol && p.y() <= b.getMaxY() + tol;
-                if (s.filled()) {
+                if (solid) {
                     return inOuter;
                 }
                 boolean inInner = p.x() > b.getMinX() + tol && p.x() < b.getMaxX() - tol
@@ -1594,7 +2215,12 @@ public class DrawingPane extends BorderPane {
                 double ny = (p.y() - b.getCenterY()) / ry;
                 double d = Math.sqrt(nx * nx + ny * ny);
                 double r = Math.min(rx, ry);
-                return s.filled() ? d <= 1 + tol / r : Math.abs(d - 1) * r <= tol;
+                return solid ? d <= 1 + tol / r : Math.abs(d - 1) * r <= tol;
+            }
+            case SERVICE, DATABASE, QUEUE, CLOUD, ACTOR, UI, MOBILE, GATEWAY, LOAD_BALANCER, BACKEND, CACHE, STORAGE -> {
+                Bounds b = box(pts.get(0), pts.get(1));
+                return p.x() >= b.getMinX() - tol && p.x() <= b.getMaxX() + tol
+                        && p.y() >= b.getMinY() - tol && p.y() <= b.getMaxY() + tol;
             }
             case TEXT -> {
                 return bounds(s).contains(p.x(), p.y());
@@ -1623,6 +2249,16 @@ public class DrawingPane extends BorderPane {
             maxY = Math.max(maxY, p.y());
         }
         double pad = s.strokeWidth() / 2 + (s.type() == ShapeType.ARROW ? 10 + s.strokeWidth() * 2.5 : 0);
+        if (s.type() == ShapeType.ACTOR && s.label() != null) {
+            // The name is written below the figure.
+            Text t = new Text(s.label());
+            t.setFont(Font.font(FONT_FAMILY, labelSize(s)));
+            Bounds tb = t.getLayoutBounds();
+            double cx = (minX + maxX) / 2;
+            minX = Math.min(minX, cx - tb.getWidth() / 2);
+            maxX = Math.max(maxX, cx + tb.getWidth() / 2);
+            maxY += 4 + tb.getHeight();
+        }
         return new BoundingBox(minX - pad, minY - pad, maxX - minX + 2 * pad, maxY - minY + 2 * pad);
     }
 
@@ -1658,7 +2294,7 @@ public class DrawingPane extends BorderPane {
             case ARROW -> ShapeType.ARROW;
             case RECTANGLE -> ShapeType.RECTANGLE;
             case ELLIPSE -> ShapeType.ELLIPSE;
-            default -> ShapeType.PEN;
+            default -> tool.isComponent() ? ShapeType.valueOf(tool.name()) : ShapeType.PEN;
         };
     }
 
@@ -1710,7 +2346,7 @@ public class DrawingPane extends BorderPane {
     /** Writes the drawing, cropped to its content plus a margin, on a white background. */
     public void exportPng(File file) throws IOException {
         double minX = Double.MAX_VALUE, minY = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
-        for (Shape s : shapes) {
+        for (Shape s : views()) {
             Bounds b = bounds(s);
             minX = Math.min(minX, b.getMinX());
             minY = Math.min(minY, b.getMinY());
@@ -1727,7 +2363,7 @@ public class DrawingPane extends BorderPane {
         gc.setFill(Color.WHITE);
         gc.fillRect(0, 0, width, height);
         gc.translate(-x0, -y0);
-        for (Shape s : shapes) {
+        for (Shape s : views()) {
             drawShape(gc, s);
         }
         WritableImage image = out.snapshot(null, null);

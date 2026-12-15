@@ -7,7 +7,7 @@ like KubeDesk and LumaDesk. Repo: https://github.com/ysrgozudeli/nextpad (Apache
 
 ```
 nextpad-core/      # no UI: Document, TabManager, tools (JwtDecoder, CronExplainer), drawing model
-                   # (DrawingData, DrawingOps), update check (Version, UpdateChecker). Unit-tested.
+                   # (DrawingData, DrawingOps, Connectors: arrows attached to nodes), update check (Version, UpdateChecker). Unit-tested.
 nextpad-plugins/   # plugin API + loader (early)
 nextpad-ui/        # JavaFX UI
   editor/          # CodeEditor (CodeArea rebuilt on GenericStyledArea), ColumnSelection (Alt+drag, overlay-drawn),
@@ -16,7 +16,7 @@ nextpad-ui/        # JavaFX UI
   tabs/            # EditorTabPane: text/drawing tabs, close guard, reorder, Mermaid split preview
   search/          # FindBar (find/replace)
   dialog/          # AppDialog (all popups) and Toast (non-blocking confirmations)
-  drawing/         # DrawingPane (canvas, tools, selection, groups, images), DrawingIcons
+  drawing/         # DrawingPane (canvas, tools, components, connectors, labels, selection, groups, images), DrawingIcons
   preview/         # MermaidPreview (WebView + bundled mermaid in resources/mermaid), MarkdownPreview (scroll sync via
                    # data-line attributes from MarkdownRenderer.toHtmlWithSourceLines)
   toolbar/, menu/, statusbar/

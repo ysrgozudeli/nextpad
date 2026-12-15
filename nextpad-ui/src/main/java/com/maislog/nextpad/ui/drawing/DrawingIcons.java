@@ -47,7 +47,61 @@ final class DrawingIcons {
                     path("M2.5 12 L10.5 4 L17.5 11 L9.5 19 Z", Color.WHITE, 1.3),
                     path("M2.5 12 L6.5 8 L13.5 15 L9.5 19 Z", Color.web("#f08aa4"), 1.3),
                     line(9.5, 19, 18, 19, 1.3));
+            case SERVICE -> {
+                Rectangle r = rect(2, 5, 16, 10);
+                r.setArcWidth(6);
+                r.setArcHeight(6);
+                r.setFill(Color.web("#dbe9fb"));
+                yield icon(r);
+            }
+            case DATABASE -> icon(
+                    path("M4 5 L4 15 C4 16.7 6.7 18 10 18 C13.3 18 16 16.7 16 15 L16 5", Color.web("#dbe9fb"), 1.4),
+                    path("M4 5 C4 3.3 6.7 2 10 2 C13.3 2 16 3.3 16 5 C16 6.7 13.3 8 10 8 C6.7 8 4 6.7 4 5 Z", Color.web("#dbe9fb"), 1.4));
+            case QUEUE -> icon(
+                    path("M4.5 4.5 L15.5 4.5 L15.5 15.5 L4.5 15.5 C3 15.5 2 13 2 10 C2 7 3 4.5 4.5 4.5 Z", Color.web("#dbe9fb"), 1.4),
+                    path("M15.5 4.5 C17 4.5 18 7 18 10 C18 13 17 15.5 15.5 15.5 C14 15.5 13 13 13 10 C13 7 14 4.5 15.5 4.5 Z",
+                            Color.web("#dbe9fb"), 1.4));
+            case CLOUD -> icon(path("M5.5 16 C2.5 16 1.5 13 3.5 11.5 C2.5 8.5 5.5 6.5 7.5 7.5 C8.5 4 13.5 3.5 14.5 7 "
+                    + "C17 6.5 19 9 17.5 11 C19.5 12.5 18.5 16 15.5 16 Z", Color.web("#dbe9fb"), 1.4));
+            case ACTOR -> icon(
+                    path("M10 5.5 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0", Color.web("#dbe9fb"), 1.3),
+                    line(10, 8, 10, 13.5, 1.4), line(5, 10, 15, 10, 1.4),
+                    line(10, 13.5, 6, 18.5, 1.4), line(10, 13.5, 14, 18.5, 1.4));
+            case UI -> icon(path("M2 3.5 L18 3.5 L18 16.5 L2 16.5 Z", Color.web("#dbe9fb"), 1.4),
+                    line(2, 7, 18, 7, 1.2), line(4, 5.3, 4.2, 5.3, 1.6), line(6, 5.3, 6.2, 5.3, 1.6));
+            case MOBILE -> {
+                Rectangle r = rect(5.5, 1.5, 9, 17);
+                r.setArcWidth(4);
+                r.setArcHeight(4);
+                r.setFill(Color.web("#dbe9fb"));
+                yield icon(r, line(8.5, 3.6, 11.5, 3.6, 1.2), line(5.5, 15.5, 14.5, 15.5, 1.0));
+            }
+            case GATEWAY -> icon(path("M5.5 4 L14.5 4 L18.5 10 L14.5 16 L5.5 16 L1.5 10 Z", Color.web("#dbe9fb"), 1.4));
+            case LOAD_BALANCER -> icon(path("M10 10 m-8 0 a8 8 0 1 0 16 0 a8 8 0 1 0 -16 0", Color.web("#dbe9fb"), 1.4),
+                    path("M10 4.5 L10 8.5 M10 8.5 L6.5 13 M10 8.5 L10 14 M10 8.5 L13.5 13", null, 1.3));
+            case BACKEND -> {
+                Rectangle r = rect(2.5, 3, 15, 14);
+                r.setFill(Color.web("#dbe9fb"));
+                yield icon(r, line(2.5, 7.5, 17.5, 7.5, 1.1), line(2.5, 12, 17.5, 12, 1.1),
+                        line(14, 5.2, 14.2, 5.2, 1.8), line(14, 9.8, 14.2, 9.8, 1.8), line(14, 14.5, 14.2, 14.5, 1.8));
+            }
+            case CACHE -> icon(
+                    path("M4 5 L4 15 C4 16.7 6.7 18 10 18 C13.3 18 16 16.7 16 15 L16 5", Color.web("#dbe9fb"), 1.4),
+                    path("M4 5 C4 3.3 6.7 2 10 2 C13.3 2 16 3.3 16 5 C16 6.7 13.3 8 10 8 C6.7 8 4 6.7 4 5 Z", Color.web("#dbe9fb"), 1.4),
+                    path("M11 8.5 L7.5 13 L10 13 L9 17 L12.5 12 L10 12 Z", Color.web("#f5c242"), 0.8));
+            case STORAGE -> icon(
+                    path("M2.5 5 L5 16.5 C5 17.6 7.2 18.3 10 18.3 C12.8 18.3 15 17.6 15 16.5 L17.5 5", Color.web("#dbe9fb"), 1.4),
+                    path("M2.5 5 C2.5 3.3 5.9 2 10 2 C14.1 2 17.5 3.3 17.5 5 C17.5 6.7 14.1 8 10 8 C5.9 8 2.5 6.7 2.5 5 Z",
+                            Color.web("#dbe9fb"), 1.4));
         };
+    }
+
+    /** A toolbox with a handle: opens the components panel. */
+    static Node toolbox() {
+        return icon(path("M7 6 L7 3.5 L13 3.5 L13 6", null, 1.4),
+                path("M2 6.5 L18 6.5 L18 17 L2 17 Z", Color.web("#e8833a"), 1.4),
+                line(2, 10.5, 18, 10.5, 1.2),
+                path("M8.5 9.5 L11.5 9.5 L11.5 12 L8.5 12 Z", Color.web("#f5c242"), 1.0));
     }
 
     /** Paint bucket whose paint shows the current fill colour. */

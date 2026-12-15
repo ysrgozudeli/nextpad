@@ -3,6 +3,27 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-15
+
+### Added
+- **Connected diagrams in drawing tabs**: an arrow drawn from or to a shape attaches to it and follows it when
+  the shape moves. Drag an arrow end onto another shape to reconnect it, or into empty space to detach it.
+- **Toolbox with system components**, docked on the right of the canvas (the toolbox button opens and closes it):
+  - *Clients*: user, UI (browser window), mobile
+  - *Edge*: gateway, load balancer, cloud
+  - *Compute*: service, backend (server)
+  - *Data*: database, cache, queue, storage (bucket)
+
+  Drag one onto the canvas, or pick it (keys `U` `W` `M` `G` `S` `B` `D` `Q` `C`) and click to place it or drag to
+  size it, then type its name. The « button in the toolbox shrinks it to icons only, for more drawing room.
+- **Labels**: double-click a shape or arrow (or press `F2`) to name it; the font size control applies to labels.
+
+### Changed
+- Drawings with shape types from a newer NextPad now open, without those shapes, instead of failing.
+  (NextPad 0.4.0 cannot open drawings that use the new components; update to 0.5.0.)
+
+This completes the drawing features planned for NextPad. Larger diagramming features will go into a separate tool.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added

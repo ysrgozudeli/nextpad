@@ -31,6 +31,7 @@ public final class DrawingData {
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .enable(SerializationFeature.INDENT_OUTPUT)
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .enable(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
             .setSerializationInclusion(JsonInclude.Include.NON_NULL);
 
     private DrawingData() {
@@ -40,15 +41,26 @@ public final class DrawingData {
         PEN, LINE, ARROW, RECTANGLE, ELLIPSE, TEXT,
         /** A picture; {@code image} holds it as a data URL (data:image/png;base64,...). */
         IMAGE,
-        /** System-design shapes. */
-        SERVICE, DATABASE, QUEUE, CLOUD, ACTOR;
+        /** System-design components. */
+        SERVICE, DATABASE, QUEUE, CLOUD, ACTOR,
+        UI, MOBILE, GATEWAY, LOAD_BALANCER, BACKEND, CACHE, STORAGE;
 
         /** Nodes have a label and can be connected by arrows. */
         public boolean isNode() {
+            return this == RECTANGLE || this == ELLIPSE || isComponent();
+        }
+
+        /** The system-design components (service, database, ...). */
+        public boolean isComponent() {
             return switch (this) {
-                case RECTANGLE, ELLIPSE, SERVICE, DATABASE, QUEUE, CLOUD, ACTOR -> true;
+                case SERVICE, DATABASE, QUEUE, CLOUD, ACTOR, UI, MOBILE, GATEWAY, LOAD_BALANCER, BACKEND, CACHE, STORAGE -> true;
                 default -> false;
             };
+        }
+
+        /** Round nodes: arrows end on their curve rather than on their box. */
+        public boolean isRound() {
+            return this == ELLIPSE || this == LOAD_BALANCER;
         }
     }
 
