@@ -3,6 +3,12 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2026-12-16
+
+### Fixed
+- Word wrap now shows as soon as you switch it on or off; before, the text only re-wrapped after a click in it.
+- Line numbers no longer mix with the text when it is scrolled sideways (a long line with word wrap off).
+
 ## [0.6.0] - 2026-12-16
 
 ### Added

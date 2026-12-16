@@ -289,8 +289,8 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
     }
 
     /**
-     * Gives the line-number column its own full-height background, a little darker than
-     * the text area, with a thin divider. It sits behind the text and scrolls sideways with it.
+     * Gives the line-number column its own full-height background (also below the last line), a little darker
+     * than the text area, with a thin divider. Like the line numbers it stays put when the text scrolls sideways.
      */
     private void addGutterBackground() {
         gutterBackground.setManaged(false);
@@ -299,7 +299,6 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
                 + "-fx-border-color: transparent " + GUTTER_BORDER_COLOR + " transparent transparent;"
                 + "-fx-border-width: 0 1 0 0;");
         getChildren().add(0, gutterBackground); // behind the text
-        estimatedScrollXProperty().addListener((obs, old, x) -> gutterBackground.setTranslateX(-x));
 
         // Widen the column when the line count gains a digit (e.g. 99 -> 100 lines).
         getParagraphs().addListener((javafx.collections.ListChangeListener<Object>) change -> {
@@ -377,8 +376,12 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
             text.setFont(Font.font("Consolas", fontSize));
             text.setFill(Color.web(LINE_NUMBER_COLOR));
 
-            // Transparent: the full-height gutter background shows through.
+            // RichTextFX keeps line numbers at the left edge when the text scrolls sideways and draws them on top
+            // of the text, so the box is opaque (gutter colour and divider): text scrolled under it stays hidden.
             javafx.scene.layout.HBox hbox = new javafx.scene.layout.HBox(text);
+            hbox.setStyle("-fx-background-color: " + GUTTER_COLOR + ";"
+                    + "-fx-border-color: transparent " + GUTTER_BORDER_COLOR + " transparent transparent;"
+                    + "-fx-border-width: 0 1 0 0;");
             hbox.setPadding(new Insets(0, 10, 0, 5));
             // Top, not centre: with word wrap a line can span several rows; its number goes on the first.
             hbox.setAlignment(javafx.geometry.Pos.TOP_RIGHT);
@@ -464,12 +467,32 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
         if (wrap == isWrapText()) {
             return;
         }
+        int top = lineAt(0);
         setWrapText(wrap);
         if (wrap) {
             scrollXToPixel(0); // nothing is off to the side any more
         }
+        // The paragraphs re-wrap, but the virtual flow (Flowless) that places them takes in new row sizes only
+        // after a 15 ms quiet period, and nothing lays it out again after that: the screen would keep the old rows
+        // until something else (e.g. a click) moves it. So lay it out again once that period is over, keeping the
+        // same line at the top.
+        relayoutFlow();
+        javafx.animation.PauseTransition settle = new javafx.animation.PauseTransition(javafx.util.Duration.millis(60));
+        settle.setOnFinished(e -> {
+            showParagraphAtTop(Math.min(top, getParagraphs().size() - 1));
+            relayoutFlow();
+        });
+        settle.play();
+    }
+
+    /** Makes the paragraph flow place its rows again (e.g. after their heights changed). */
+    private void relayoutFlow() {
+        for (javafx.scene.Node child : getChildrenUnmodifiable()) {
+            if (child instanceof org.fxmisc.flowless.VirtualFlow<?, ?> flow) {
+                flow.requestLayout();
+            }
+        }
         lineEndMarks.markDirty();
-        requestFollowCaret();
     }
 
     public boolean isWordWrap() {
