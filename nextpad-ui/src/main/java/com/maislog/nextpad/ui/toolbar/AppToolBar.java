@@ -31,6 +31,7 @@ public class AppToolBar extends ToolBar {
     private Button markdownButton;
     private Button drawOnScreenButton;
     private ToggleButton showAllCharactersButton;
+    private ToggleButton wordWrapButton;
 
     public AppToolBar() {
         createToolBar();
@@ -56,6 +57,7 @@ public class AppToolBar extends ToolBar {
         markdownButton = createIconButton(createMarkdownIcon(), "Markdown preview (Ctrl+Shift+V)");
         drawOnScreenButton = createIconButton(createHighlighterIcon(), "Draw on screen: point at code with a pen or highlighter (Ctrl+Shift+H)");
         showAllCharactersButton = createToggleButton(createPilcrowIcon(), "Show all characters: spaces, tabs and line ends");
+        wordWrapButton = createToggleButton(createWordWrapIcon(), "Word wrap: long lines continue on the next row (Alt+Z)");
 
         // Add spacing
         HBox spacer = new HBox();
@@ -74,6 +76,7 @@ public class AppToolBar extends ToolBar {
             new Separator(),
             drawOnScreenButton,
             new Separator(),
+            wordWrapButton,
             showAllCharactersButton,
             spacer
         );
@@ -210,6 +213,22 @@ public class AppToolBar extends ToolBar {
         return icon(new Group(bowl, left, right, top));
     }
 
+    /** A line of text that runs to the edge and turns back (blue arrow) onto the next row: "word wrap". */
+    private StackPane createWordWrapIcon() {
+        Color ink = Color.web("#3c4652");
+        Line top = paint(new Line(1, 2, 19, 2), ink, null);
+        Line bottom = paint(new Line(1, 18, 5, 18), ink, null);
+        javafx.scene.shape.Path turn = new javafx.scene.shape.Path(
+                new javafx.scene.shape.MoveTo(1, 9),
+                new javafx.scene.shape.LineTo(15, 9),
+                new javafx.scene.shape.ArcTo(4.5, 4.5, 0, 15, 18, false, true),
+                new javafx.scene.shape.LineTo(11, 18));
+        paint(turn, BLUE, null);
+        Polygon head = paint(new Polygon(8, 18, 11.5, 15, 11.5, 21), BLUE, BLUE);
+        head.setStrokeWidth(1);
+        return icon(new Group(top, bottom, turn, head));
+    }
+
     /** Like {@link #createIconButton}, but stays pressed while selected. */
     private ToggleButton createToggleButton(StackPane icon, String tooltipText) {
         ToggleButton button = new ToggleButton();
@@ -229,6 +248,10 @@ public class AppToolBar extends ToolBar {
 
     public ToggleButton getShowAllCharactersButton() {
         return showAllCharactersButton;
+    }
+
+    public ToggleButton getWordWrapButton() {
+        return wordWrapButton;
     }
 
     private Button createIconButton(StackPane icon, String tooltipText) {

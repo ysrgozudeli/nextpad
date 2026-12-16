@@ -8,13 +8,16 @@ import com.fasterxml.jackson.annotation.JsonPropertyOrder;
  * readable and safe to edit by hand; unknown keys are ignored and missing keys keep their defaults.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-@JsonPropertyOrder({"showAllCharacters", "autoCloseUnusedTabs", "autoCloseAfterDays"})
+@JsonPropertyOrder({"showAllCharacters", "wordWrap", "autoCloseUnusedTabs", "autoCloseAfterDays"})
 public class Settings {
 
     public static final int DEFAULT_AUTO_CLOSE_DAYS = 90;
 
     /** View > Show All Characters: spaces, tabs and line endings. */
     public boolean showAllCharacters = false;
+
+    /** View > Word Wrap: long lines continue on the next row instead of scrolling sideways. */
+    public boolean wordWrap = false;
 
     /** Close tabs that haven't been looked at for {@link #autoCloseAfterDays} (saved, unpinned files only). */
     public boolean autoCloseUnusedTabs = false;

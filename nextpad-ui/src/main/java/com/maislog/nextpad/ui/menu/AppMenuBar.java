@@ -12,6 +12,7 @@ import javafx.scene.input.KeyCombination;
 public class AppMenuBar extends MenuBar {
 
     private javafx.scene.control.CheckMenuItem showAllCharactersItem;
+    private javafx.scene.control.CheckMenuItem wordWrapItem;
     private Menu recentFilesMenu;
 
     public AppMenuBar() {
@@ -75,8 +76,11 @@ public class AppMenuBar extends MenuBar {
         MenuItem resetZoomItem = createMenuItem("Reset Zoom", "Ctrl+0");
 
         showAllCharactersItem = new javafx.scene.control.CheckMenuItem("Show All Characters");
+        wordWrapItem = new javafx.scene.control.CheckMenuItem("Word Wrap");
+        wordWrapItem.setAccelerator(KeyCombination.valueOf("Alt+Z"));
 
-        viewMenu.getItems().addAll(zoomInItem, zoomOutItem, resetZoomItem, new SeparatorMenuItem(), showAllCharactersItem);
+        viewMenu.getItems().addAll(zoomInItem, zoomOutItem, resetZoomItem, new SeparatorMenuItem(),
+                wordWrapItem, showAllCharactersItem);
 
         // Tools Menu
         Menu toolsMenu = new Menu("Tools");
@@ -125,6 +129,11 @@ public class AppMenuBar extends MenuBar {
     /** View > Show All Characters (spaces, tabs, line ends). */
     public javafx.scene.control.CheckMenuItem getShowAllCharactersItem() {
         return showAllCharactersItem;
+    }
+
+    /** View > Word Wrap (Alt+Z). */
+    public javafx.scene.control.CheckMenuItem getWordWrapItem() {
+        return wordWrapItem;
     }
 
     public MenuItem getMenuItem(String menuText, String itemText) {

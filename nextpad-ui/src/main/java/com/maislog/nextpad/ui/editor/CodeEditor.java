@@ -75,7 +75,7 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
         // Add a colored background to the gutter area
         addGutterBackground();
 
-        // Wrap text (can be toggled later via preferences)
+        // No wrapping by default; View > Word Wrap turns it on (setWordWrap)
         setWrapText(false);
 
         // Listen to text changes
@@ -380,7 +380,8 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
             // Transparent: the full-height gutter background shows through.
             javafx.scene.layout.HBox hbox = new javafx.scene.layout.HBox(text);
             hbox.setPadding(new Insets(0, 10, 0, 5));
-            hbox.setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
+            // Top, not centre: with word wrap a line can span several rows; its number goes on the first.
+            hbox.setAlignment(javafx.geometry.Pos.TOP_RIGHT);
             hbox.setMinWidth(width);
             hbox.setPrefWidth(width);
             hbox.setMaxWidth(width);
@@ -453,6 +454,26 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
         showAllCharacters = show;
         taskList.restyleAll();
         lineEndMarks.setEnabled(show);
+    }
+
+    /**
+     * Word wrap, like Notepad++'s View > Word wrap: a line longer than the view continues on the next
+     * row (still one line, with one line number) instead of scrolling sideways. The text is not changed.
+     */
+    public void setWordWrap(boolean wrap) {
+        if (wrap == isWrapText()) {
+            return;
+        }
+        setWrapText(wrap);
+        if (wrap) {
+            scrollXToPixel(0); // nothing is off to the side any more
+        }
+        lineEndMarks.markDirty();
+        requestFollowCaret();
+    }
+
+    public boolean isWordWrap() {
+        return isWrapText();
     }
 
     /** Sets the font size (zoom), e.g. when restoring a session. */

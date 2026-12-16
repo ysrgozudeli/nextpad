@@ -97,6 +97,9 @@ final class LineEndMarks {
                 Bounds par = area.screenToLocal(parOnScreen.get());
                 int length = area.getParagraph(line).length();
                 double x;
+                // The row the line ends on: with word wrap a line can span several rows, so not the whole paragraph.
+                double rowTop = par.getMinY();
+                double rowHeight = par.getHeight();
                 if (length > 0) {
                     int end = area.getAbsolutePosition(line, length - 1);
                     Optional<Bounds> b = area.getCharacterBoundsOnScreen(end, end + 1);
@@ -104,7 +107,10 @@ final class LineEndMarks {
                         retryLater();
                         continue;
                     }
-                    x = area.screenToLocal(b.get()).getMaxX();
+                    Bounds last = area.screenToLocal(b.get());
+                    x = last.getMaxX();
+                    rowTop = last.getMinY();
+                    rowHeight = last.getHeight();
                 } else {
                     x = par.getMinX() + area.gutterWidth();
                 }
@@ -118,7 +124,7 @@ final class LineEndMarks {
                 overlay.getChildren().add(badges);
                 badges.applyCss();
                 badges.autosize();
-                badges.relocate(x + 2, par.getMinY() + (par.getHeight() - badges.getHeight()) / 2);
+                badges.relocate(x + 2, rowTop + (rowHeight - badges.getHeight()) / 2);
             }
         } catch (RuntimeException ignored) {
             retryLater(); // viewport is mid-layout

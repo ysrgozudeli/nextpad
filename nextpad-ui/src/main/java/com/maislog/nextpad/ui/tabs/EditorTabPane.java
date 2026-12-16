@@ -112,6 +112,14 @@ public class EditorTabPane extends TabPane {
         editorMap.values().forEach(editor -> editor.setShowAllCharacters(show));
     }
 
+    private boolean wordWrap;
+
+    /** View > Word Wrap, for every text tab (open now or later). */
+    public void setWordWrap(boolean wrap) {
+        wordWrap = wrap;
+        editorMap.values().forEach(editor -> editor.setWordWrap(wrap));
+    }
+
     /**
      * Creates a new editor tab for a document.
      */
@@ -119,6 +127,7 @@ public class EditorTabPane extends TabPane {
         CodeEditor editor = new CodeEditor();
         editor.bindDocument(document);
         editor.setShowAllCharacters(showAllCharacters);
+        editor.setWordWrap(wordWrap);
 
         Tab tab = new Tab();
         tab.setContent(editor);

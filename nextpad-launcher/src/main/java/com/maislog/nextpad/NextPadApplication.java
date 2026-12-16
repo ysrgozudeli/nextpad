@@ -223,6 +223,17 @@ public class NextPadApplication extends Application {
             sessionManager.settings().showAllCharacters = show;
             sessionManager.saveSettings();
         });
+
+        // Word Wrap: same pattern, toolbar button and View menu item (Alt+Z) in sync, remembered.
+        var wordWrapButton = toolBar.getWordWrapButton().selectedProperty();
+        wordWrapButton.bindBidirectional(menuBar.getWordWrapItem().selectedProperty());
+        wordWrapButton.set(sessionManager.settings().wordWrap);
+        tabPane.setWordWrap(wordWrapButton.get());
+        wordWrapButton.addListener((obs, was, wrap) -> {
+            tabPane.setWordWrap(wrap);
+            sessionManager.settings().wordWrap = wrap;
+            sessionManager.saveSettings();
+        });
     }
 
     /** Tabs on top, with a find bar above them and a friendly empty state when nothing is open. */

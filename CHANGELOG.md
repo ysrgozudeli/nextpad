@@ -3,6 +3,16 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-16
+
+### Added
+- **Word wrap** (*View > Word Wrap*, `Alt+Z`, or the new toolbar button): lines longer than the window continue
+  on the next row instead of scrolling sideways, like Notepad++. A wrapped line keeps one line number and the
+  file itself is not changed. The choice applies to all tabs and is remembered.
+
+### Fixed
+- With *Show All Characters* on, the line-end badges of a wrapped line sit at its real end, on its last row.
+
 ## [0.5.0] - 2026-12-15
 
 ### Added
