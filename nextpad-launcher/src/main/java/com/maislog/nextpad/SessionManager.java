@@ -67,6 +67,8 @@ final class SessionManager {
     /** Backup file name of each tab with unsaved content, and the content it holds (by reference). */
     private final Map<Tab, String> backupNames = new HashMap<>();
     private final Map<Tab, String> backedUpContent = new HashMap<>();
+    /** Tabs whose backup holds an encrypted secure note (so protecting a note rewrites its backup at once). */
+    private final java.util.Set<Tab> backedUpEncrypted = new java.util.HashSet<>();
     /** Where each editor was scrolled when it was last on screen (hidden editors can't be measured). */
     private final Map<Tab, Double> scrollMemory = new HashMap<>();
     /** Scroll positions to apply when a restored tab is first shown. */
@@ -313,7 +315,7 @@ final class SessionManager {
     /** An empty, unchanged untitled tab is not worth bringing back. */
     private boolean isWorthKeeping(Tab tab) {
         Document doc = tabPane.getDocument(tab);
-        return doc != null && (doc.getFilePath() != null || !doc.getContent().isEmpty());
+        return doc != null && (doc.getFilePath() != null || !doc.getContent().isEmpty() || doc.isSecure());
     }
 
     private TabState captureTab(Tab tab, List<String> liveBackups) throws IOException {
@@ -330,19 +332,27 @@ final class SessionManager {
         state.pinned = tabPane.isPinned(tab);
 
         // Unsaved text (or an untitled tab) goes to a backup, written only when it changed.
+        // A secure note's backup is the encrypted note, never its text.
         if (doc.isModified() || doc.getFilePath() == null) {
-            String content = doc.getContent();
+            String content = doc.isLocked() ? doc.getLockedContent() : doc.getContent();
+            boolean encrypted = doc.isSecure();
             String name = backupNames.get(tab);
-            if (name == null || backedUpContent.get(tab) != content) {
-                name = store.writeBackup(name, content);
+            if (name == null || backedUpContent.get(tab) != content || backedUpEncrypted.contains(tab) != encrypted) {
+                name = store.writeBackup(name, encrypted ? doc.getFileContent() : content);
                 backupNames.put(tab, name);
                 backedUpContent.put(tab, content);
+                if (encrypted) {
+                    backedUpEncrypted.add(tab);
+                } else {
+                    backedUpEncrypted.remove(tab);
+                }
             }
             state.backup = name;
             liveBackups.add(name);
         } else {
             backupNames.remove(tab);
             backedUpContent.remove(tab);
+            backedUpEncrypted.remove(tab);
         }
 
         CodeEditor editor = tabPane.getEditor(tab);
@@ -379,6 +389,7 @@ final class SessionManager {
         }
         backupNames.remove(tab);
         backedUpContent.remove(tab);
+        backedUpEncrypted.remove(tab);
         scrollMemory.remove(tab);
         pendingScroll.remove(tab);
     }

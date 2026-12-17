@@ -8,7 +8,7 @@ import com.fasterxml.jackson.annotation.JsonPropertyOrder;
  * readable and safe to edit by hand; unknown keys are ignored and missing keys keep their defaults.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-@JsonPropertyOrder({"showAllCharacters", "wordWrap", "autoCloseUnusedTabs", "autoCloseAfterDays"})
+@JsonPropertyOrder({"showAllCharacters", "wordWrap", "autoCloseUnusedTabs", "autoCloseAfterDays", "secureNotesLockAfterSeconds"})
 public class Settings {
 
     public static final int DEFAULT_AUTO_CLOSE_DAYS = 90;
@@ -23,6 +23,17 @@ public class Settings {
     public boolean autoCloseUnusedTabs = false;
 
     public int autoCloseAfterDays = DEFAULT_AUTO_CLOSE_DAYS;
+
+    /** A secret is on screen only while it is being used: 30 seconds without typing or clicking locks it. */
+    public static final int DEFAULT_SECURE_LOCK_SECONDS = 30;
+
+    /** Secure notes lock themselves after this many seconds without typing, clicking or scrolling (0 = never). */
+    public int secureNotesLockAfterSeconds = DEFAULT_SECURE_LOCK_SECONDS;
+
+    /** {@link #secureNotesLockAfterSeconds}, kept within 0 (never) or 10 seconds .. 24 hours. */
+    public int secureLockSeconds() {
+        return secureNotesLockAfterSeconds <= 0 ? 0 : Math.max(10, Math.min(24 * 3600, secureNotesLockAfterSeconds));
+    }
 
     /** {@link #autoCloseAfterDays}, kept within 1 day .. 10 years whatever the file says. */
     public int autoCloseDays() {

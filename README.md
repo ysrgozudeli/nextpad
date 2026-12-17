@@ -43,6 +43,10 @@ Column editing, find & replace, checklists, a JWT decoder, a cron explainer and 
 - **Checklists**: write Markdown tasks (`- [ ] task`); click the box or press `Ctrl+Enter` to tick it (or turn a plain line into a task), `Enter` continues the list, the status bar shows progress.
   *Tools > New Checklist* starts one. Files stay plain text.
 - Asks before closing tabs or the app with unsaved changes; unsaved tabs are shown in bold
+- **Secure notes** for passwords and keys: *File > New Secure Note* or *Protect with Password* (`Ctrl+Shift+P`).
+  One NextPad password per computer; notes lock after 30 s idle (configurable), blur when NextPad isn't active, and
+  copied text leaves the clipboard after 30 s. Encrypted with AES-256-GCM; the file and password open it anywhere.
+  A forgotten password can't be recovered.
 
 ### Developer tools (Tools menu)
 - **Decode JWT** (`Ctrl+Shift+J`): header and payload as JSON, readable `exp`/`iat`/`nbf` times and expiry status (the signature is not verified)
@@ -127,6 +131,7 @@ Versions with a suffix (e.g. `1.0.0-beta.1`) are published as pre-releases.
 | Next / previous match | `F3` / `Shift+F3` |
 | Column selection | `Alt+drag`, `Alt+Shift+drag`, `Alt+Shift+arrows` |
 | Toggle checklist item | `Ctrl+Enter` |
+| Protect with password / lock secure notes / insert strong password | `Ctrl+Shift+P` / `Ctrl+Shift+L` / `Ctrl+Shift+K` |
 | Decode JWT / Explain Cron / Mermaid Preview / Markdown Preview | `Ctrl+Shift+J` / `Ctrl+Shift+E` / `Ctrl+Shift+M` / `Ctrl+Shift+V` |
 | Draw on Screen (then `P`/`H`/`A`/`R` tools, `1`-`5` colours, `Ctrl+Z` undo, `C` clear, `Esc` done) | `Ctrl+Shift+H` |
 | Zoom | `Ctrl+scroll`, `Ctrl+Plus`, `Ctrl+Minus`, `Ctrl+0` |

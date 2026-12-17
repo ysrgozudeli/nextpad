@@ -7,7 +7,8 @@ like KubeDesk and LumaDesk. Repo: https://github.com/ysrgozudeli/nextpad (Apache
 
 ```
 nextpad-core/      # no UI: Document, TabManager, tools (JwtDecoder, CronExplainer), drawing model
-                   # (DrawingData, DrawingOps, Connectors: arrows attached to nodes), update check (Version, UpdateChecker). Unit-tested.
+                   # (DrawingData, DrawingOps, Connectors: arrows attached to nodes), update check (Version, UpdateChecker),
+                   # secure notes (security/SecureNote: AES-256-GCM + PBKDF2 .npsecret JSON; PasswordTools). Unit-tested.
 nextpad-plugins/   # plugin API + loader (early)
 nextpad-ui/        # JavaFX UI
   editor/          # CodeEditor (CodeArea rebuilt on GenericStyledArea), ColumnSelection (Alt+drag, overlay-drawn),
@@ -16,11 +17,13 @@ nextpad-ui/        # JavaFX UI
   tabs/            # EditorTabPane: text/drawing tabs, close guard, reorder, Mermaid split preview
   search/          # FindBar (find/replace)
   dialog/          # AppDialog (all popups) and Toast (non-blocking confirmations)
+  secure/          # LockView (in-tab unlock screen, padlock icons), PasswordPrompts (choose/ask password)
   drawing/         # DrawingPane (canvas, tools, components, connectors, labels, selection, groups, images), DrawingIcons
   preview/         # MermaidPreview (WebView + bundled mermaid in resources/mermaid), MarkdownPreview (scroll sync via
                    # data-line attributes from MarkdownRenderer.toHtmlWithSourceLines)
   toolbar/, menu/, statusbar/
 nextpad-launcher/  # NextPadApplication (wires everything), SessionManager (session/backups/auto-close),
+                   # SecureNotes (lock/unlock, one password per session, auto-lock, blur, clipboard clearing),
                    # Launcher (main class for packaged apps)
 packaging/         # package.sh (jpackage), icons, linux-resources (.desktop with StartupWMClass)
 ```
@@ -68,6 +71,8 @@ UI behaviour has no automated tests in the repo; verify UI changes by driving th
   goes stale after the editor is re-parented (e.g. into the preview split).
 - The editor holds text with LF line ends only; `Document.fromFileText` remembers CRLF and `getContentForSave()` restores it.
   Always save via `getContentForSave()`.
+- Write files with `Document.getFileContent()` (via `writeDocument`): it encrypts secure notes. A secure note's
+  text must never reach disk, a backup or a WebView preview; a locked note's `getContent()` is empty.
 - Line styles are set in one place (`TaskList.restyle`, which overlays `SpecialChars`); another `setStyleSpans`
   elsewhere would wipe the control-character badges and whitespace marks.
 

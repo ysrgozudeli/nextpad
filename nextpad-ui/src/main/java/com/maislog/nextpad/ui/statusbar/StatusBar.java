@@ -16,6 +16,9 @@ public class StatusBar extends HBox {
     private final Label languageLabel;
     private final Label fileSizeLabel;
     private final Label tasksLabel = new Label();
+    /** "Encrypted · locks after 10 min idle" for secure notes; click to lock now. */
+    private final Label secureLabel = new Label();
+    private Runnable onSecureClick = () -> { };
 
     public StatusBar() {
         super(10);
@@ -31,6 +34,13 @@ public class StatusBar extends HBox {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
+        secureLabel.setGraphic(com.maislog.nextpad.ui.secure.LockView.lockGlyph(
+                com.maislog.nextpad.ui.secure.LockView.GOLD, 1.4));
+        secureLabel.setGraphicTextGap(6);
+        secureLabel.setStyle("-fx-text-fill: #8a6414; -fx-cursor: hand; -fx-padding: 0 14 0 0;");
+        secureLabel.setOnMouseClicked(e -> onSecureClick.run());
+        hideSecure();
+
         getChildren().addAll(
                 positionLabel,
                 createSeparator(),
@@ -40,9 +50,28 @@ public class StatusBar extends HBox {
                 createSeparator(),
                 languageLabel,
                 spacer,
+                secureLabel,
                 tasksLabel,
                 fileSizeLabel
         );
+    }
+
+    /** Shows the secure-note badge (gold padlock and text); clicking it runs the action (e.g. lock now). */
+    public void showSecure(String text, String tooltip, Runnable onClick) {
+        onSecureClick = onClick == null ? () -> { } : onClick;
+        if (secureLabel.isVisible() && text.equals(secureLabel.getText())) {
+            return; // refreshed every second while counting down; nothing changed
+        }
+        secureLabel.setText(text);
+        secureLabel.setTooltip(new javafx.scene.control.Tooltip(tooltip));
+        onSecureClick = onClick == null ? () -> { } : onClick;
+        secureLabel.setVisible(true);
+        secureLabel.setManaged(true);
+    }
+
+    public void hideSecure() {
+        secureLabel.setVisible(false);
+        secureLabel.setManaged(false);
     }
 
     private Label createSeparator() {
@@ -68,7 +97,7 @@ public class StatusBar extends HBox {
 
     private void setTextFieldsVisible(boolean visible) {
         for (var node : getChildren()) {
-            if (node != positionLabel && !(node instanceof Region && !(node instanceof Label))) {
+            if (node != positionLabel && node != secureLabel && !(node instanceof Region && !(node instanceof Label))) {
                 node.setVisible(visible);
                 node.setManaged(visible);
             }

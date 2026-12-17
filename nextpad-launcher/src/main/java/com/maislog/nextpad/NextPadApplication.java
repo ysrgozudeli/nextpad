@@ -1,7 +1,9 @@
 package com.maislog.nextpad;
 
+import com.maislog.nextpad.core.config.Settings;
 import com.maislog.nextpad.core.document.Document;
 import com.maislog.nextpad.core.drawing.DrawingData;
+import com.maislog.nextpad.core.security.SecureNote;
 import com.maislog.nextpad.core.tab.TabManager;
 import com.maislog.nextpad.core.tools.CronExplainer;
 import com.maislog.nextpad.core.update.UpdateChecker;
@@ -98,6 +100,34 @@ public class NextPadApplication extends Application {
         });
         rebuildRecentFilesMenu();
 
+        secureNotes = new SecureNotes(primaryStage, tabPane, statusBar, sessionManager::settings, new SecureNotes.Host() {
+            @Override
+            public boolean saveTab(javafx.scene.control.Tab tab) {
+                return NextPadApplication.this.saveTab(tab);
+            }
+
+            @Override
+            public javafx.scene.control.Tab newTextTab() {
+                return createNewDocument();
+            }
+
+            @Override
+            public void editorReady(CodeEditor editor) {
+                attachStatusBarListeners(editor);
+            }
+
+            @Override
+            public void saveSessionNow() {
+                sessionManager.saveNow();
+            }
+
+            @Override
+            public void activeTabChanged() {
+                refreshActiveTabStatus();
+            }
+        });
+        tabPane.setTabMenuExtras(secureNotes::tabMenuItems);
+
         // Setup menu and toolbar actions
         setupMenuActions();
         setupToolBarActions();
@@ -127,6 +157,7 @@ public class NextPadApplication extends Application {
         }
 
         primaryStage.setScene(scene);
+        secureNotes.install(scene);
         // Closing the window asks about unsaved changes, like File > Exit.
         // Unsaved work is backed up and comes back next time, so closing doesn't ask (like Notepad++).
         primaryStage.setOnCloseRequest(e -> {
@@ -151,6 +182,7 @@ public class NextPadApplication extends Application {
 
         // Update status bar periodically
         setupStatusBarUpdates();
+        refreshActiveTabStatus(); // the restored tab may be a locked secure note
 
         // Quietly look for a newer release (at most once a day).
         checkForUpdates(false);
@@ -165,14 +197,17 @@ public class NextPadApplication extends Application {
         menuBar.getMenuItem("Tools", "Settings").setOnAction(e -> showSettings());
         menuBar.getMenuItem("File", "Save").setOnAction(e -> saveFile());
         menuBar.getMenuItem("File", "Save As").setOnAction(e -> saveFileAs());
+        menuBar.getMenuItem("File", "New Secure Note").setOnAction(e -> secureNotes.newSecureNote());
+        menuBar.getMenuItem("File", "Protect with Password...").setOnAction(e -> toggleProtection());
+        menuBar.getMenuItem("File", "Lock Secure Notes").setOnAction(e -> secureNotes.lockAll(true));
         menuBar.getMenuItem("File", "Close Tab").setOnAction(e -> closeCurrentTab());
         menuBar.getMenuItem("File", "Exit").setOnAction(e -> exit());
 
         // Edit menu: acts on the active text editor or drawing
         menuBar.getMenuItem("Edit", "Undo").setOnAction(e -> editAction(CodeEditor::undo, DrawingPane::undo));
         menuBar.getMenuItem("Edit", "Redo").setOnAction(e -> editAction(CodeEditor::redo, DrawingPane::redo));
-        menuBar.getMenuItem("Edit", "Cut").setOnAction(e -> editAction(CodeEditor::cut, DrawingPane::cut));
-        menuBar.getMenuItem("Edit", "Copy").setOnAction(e -> editAction(CodeEditor::copy, DrawingPane::copy));
+        menuBar.getMenuItem("Edit", "Cut").setOnAction(e -> copyAction(() -> editAction(CodeEditor::cut, DrawingPane::cut)));
+        menuBar.getMenuItem("Edit", "Copy").setOnAction(e -> copyAction(() -> editAction(CodeEditor::copy, DrawingPane::copy)));
         menuBar.getMenuItem("Edit", "Paste").setOnAction(e -> editAction(CodeEditor::paste, DrawingPane::pasteFromClipboard));
         menuBar.getMenuItem("Edit", "Select All").setOnAction(e -> editAction(CodeEditor::selectAll, DrawingPane::selectAll));
 
@@ -192,6 +227,7 @@ public class NextPadApplication extends Application {
         menuBar.getMenuItem("Tools", "New Checklist").setOnAction(e -> createNewChecklist());
         menuBar.getMenuItem("Tools", "Toggle Checklist Item").setOnAction(e -> toggleChecklistItem());
         menuBar.getMenuItem("Tools", "Decode JWT").setOnAction(e -> decodeJwt());
+        menuBar.getMenuItem("Tools", "Insert Strong Password").setOnAction(e -> secureNotes.insertStrongPassword());
         menuBar.getMenuItem("Tools", "Explain Cron").setOnAction(e -> explainCron());
         menuBar.getMenuItem("Tools", "Mermaid Preview").setOnAction(e -> toggleMermaidPreview());
         menuBar.getMenuItem("Tools", "Markdown Preview").setOnAction(e -> toggleMarkdownPreview());
@@ -277,6 +313,28 @@ public class NextPadApplication extends Application {
         }
     }
 
+    /** Edit > Copy / Cut: from a secure note, the clipboard clears itself later. */
+    private void copyAction(Runnable copy) {
+        if (secureNotes.isActiveSecure()) {
+            secureNotes.guardCopy(copy);
+        } else {
+            copy.run();
+        }
+    }
+
+    /** File > Protect with Password (Ctrl+Shift+P): protects the active text tab, or offers to remove the password. */
+    private void toggleProtection() {
+        var tab = tabPane.getSelectionModel().getSelectedItem();
+        Document doc = tabPane.getDocument(tab);
+        if (doc == null) {
+            AppDialog.info(primaryStage, "Nothing to protect", "Open or create a text tab, then press Ctrl+Shift+P.");
+        } else if (doc.isSecure()) {
+            secureNotes.unprotect(tab);
+        } else {
+            secureNotes.protect(tab);
+        }
+    }
+
     private void findNext(boolean forward) {
         if (!findBar.isOpen()) {
             findBar.open(false);
@@ -330,7 +388,7 @@ public class NextPadApplication extends Application {
         return true;
     }
 
-    private void createNewDocument() {
+    private javafx.scene.control.Tab createNewDocument() {
         Document doc = tabManager.createNewDocument();
         doc.setDisplayName("Untitled " + (++untitledCounter));
         var tab = tabPane.createTab(doc);
@@ -339,6 +397,7 @@ public class NextPadApplication extends Application {
             attachStatusBarListeners(editor);
             updateStatusBar();
         }
+        return tab;
     }
 
     /** A new tab that starts as a checklist, caret on the first task. Save it as .md to keep it. */
@@ -363,7 +422,20 @@ public class NextPadApplication extends Application {
         }
     }
 
+    /** Previews render the text in a web view; a secure note's text stays in the editor. */
+    private boolean refusePreviewOfSecureNote() {
+        Document doc = tabPane.getActiveDocument();
+        if (doc != null && doc.isSecure()) {
+            Toast.info(primaryStage, "Previews are off for secure notes");
+            return true;
+        }
+        return false;
+    }
+
     private void toggleMermaidPreview() {
+        if (refusePreviewOfSecureNote()) {
+            return;
+        }
         if (tabPane.getActiveEditor() == null) {
             AppDialog.info(primaryStage, "Mermaid preview needs a text tab",
                     "Open or create a text tab with a Mermaid diagram, then press Ctrl+Shift+M.");
@@ -378,6 +450,9 @@ public class NextPadApplication extends Application {
     }
 
     private void toggleMarkdownPreview() {
+        if (refusePreviewOfSecureNote()) {
+            return;
+        }
         if (tabPane.getActiveEditor() == null) {
             AppDialog.info(primaryStage, "Markdown preview needs a text tab",
                     "Open or create a text tab with Markdown, then press Ctrl+Shift+V.");
@@ -476,6 +551,13 @@ public class NextPadApplication extends Application {
         }
         try {
             String content = Files.readString(file.toPath(), StandardCharsets.UTF_8);
+            if (SecureNote.isSecureNote(content)) {
+                var secureTab = secureNotes.openLocked(lockedDocument(file.toPath(), null, content, false));
+                if (addToRecent) {
+                    rememberFile(file);
+                }
+                return secureTab;
+            }
             Document doc = Document.fromFileText(content, file.toPath()); // remembers CRLF, saves it back
             doc.setModified(false);
 
@@ -518,9 +600,29 @@ public class NextPadApplication extends Application {
         }
     }
 
+    /** A locked secure note: its encrypted content, the text decrypted only when it is unlocked. */
+    private Document lockedDocument(Path path, String name, String encrypted, boolean modified) {
+        Document doc = new Document("", path);
+        if (path == null && name != null) {
+            doc.setDisplayName(name);
+        }
+        String fileName = path != null ? path.getFileName().toString() : name;
+        doc.setLanguage(com.maislog.nextpad.core.document.Language.detectFromExtension(SecureNote.innerFileName(fileName)));
+        doc.lock(encrypted);
+        doc.setModified(modified);
+        tabManager.addDocument(doc);
+        return doc;
+    }
+
     /** A tab with unsaved content brought back from a backup (see SessionManager). */
     private javafx.scene.control.Tab openRestored(Path path, String name, String content,
                                                   Document.LineEnding lineEnding, boolean drawing) {
+        if (!drawing && SecureNote.isSecureNote(content)) {
+            // An encrypted backup: unsaved changes of a secure note (or an untitled one). Comes back locked.
+            var tab = secureNotes.openLocked(lockedDocument(path, name, content, true));
+            tabPane.refreshAllTabTitles();
+            return tab;
+        }
         Document doc = new Document(content, path);
         doc.setLineEnding(lineEnding);
         if (path == null && name != null) {
@@ -563,6 +665,7 @@ public class NextPadApplication extends Application {
     // ------------------------------------------------------------------ recent files, last folder, session
 
     private SessionManager sessionManager;
+    private SecureNotes secureNotes;
 
     /** A file was opened or saved: put it on top of Recent Files and remember its folder. */
     private void rememberFile(File file) {
@@ -634,7 +737,11 @@ public class NextPadApplication extends Application {
      * fails (e.g. the disk is full), falls back to asking about each unsaved tab.
      */
     private boolean quitKeepingWork() {
-        return sessionManager.saveNow() || confirmCloseAll();
+        boolean quit = sessionManager.saveNow() || confirmCloseAll();
+        if (quit) {
+            secureNotes.clearClipboardIfOurs();
+        }
+        return quit;
     }
 
     /** Files passed on the command line (e.g. "Open with NextPad"). Returns true if any opened. */
@@ -674,7 +781,7 @@ public class NextPadApplication extends Application {
             return saveTabAs(tab);
         }
         try {
-            Files.writeString(doc.getFilePath(), doc.getContentForSave(), doc.getEncoding());
+            writeDocument(doc.getFilePath(), doc);
             doc.setModified(false);
             tabPane.refreshAllTabTitles();
             showNotification("File saved: " + doc.getFileName());
@@ -699,6 +806,12 @@ public class NextPadApplication extends Application {
             fileChooser.getExtensionFilters().add(
                 new FileChooser.ExtensionFilter("NextPad Drawing", "*." + DrawingData.FILE_EXTENSION));
             fileChooser.setInitialFileName(doc.getFileName() + "." + DrawingData.FILE_EXTENSION);
+        } else if (doc.isSecure()) {
+            fileChooser.getExtensionFilters().add(
+                new FileChooser.ExtensionFilter("Secure Note", "*." + SecureNote.FILE_EXTENSION));
+            String name = doc.getFileName();
+            fileChooser.setInitialFileName(name.toLowerCase(java.util.Locale.ROOT).endsWith("." + SecureNote.FILE_EXTENSION)
+                    ? name : name + "." + SecureNote.FILE_EXTENSION);
         }
 
         // Add file type filters
@@ -726,7 +839,7 @@ public class NextPadApplication extends Application {
             return false;
         }
         try {
-            Files.writeString(file.toPath(), doc.getContentForSave(), doc.getEncoding());
+            writeDocument(file.toPath(), doc);
             doc.setFilePath(file.toPath());
             doc.setModified(false);
             rememberFile(file);
@@ -753,7 +866,7 @@ public class NextPadApplication extends Application {
                         continue;
                     }
                     try {
-                        Files.writeString(doc.getFilePath(), doc.getContentForSave(), doc.getEncoding());
+                        writeDocument(doc.getFilePath(), doc);
                         doc.setModified(false);
                         savedCount++;
                     } catch (IOException e) {
@@ -772,6 +885,11 @@ public class NextPadApplication extends Application {
         } else if (errorCount == 0) {
             showNotification("No modified files to save");
         }
+    }
+
+    /** Writes a document to a file: secure notes encrypted (always UTF-8), others as they are. */
+    private static void writeDocument(Path path, Document doc) throws IOException {
+        Files.writeString(path, doc.getFileContent(), doc.isSecure() ? StandardCharsets.UTF_8 : doc.getEncoding());
     }
 
     private void closeCurrentTab() {
@@ -865,12 +983,49 @@ public class NextPadApplication extends Application {
         javafx.scene.control.CheckBox showAll = new javafx.scene.control.CheckBox("Show all characters (spaces, tabs, line endings)");
         showAll.setSelected(toolBar.getShowAllCharactersButton().isSelected());
 
+        // Seconds; 0 = never. A secret should only be on screen while it is being used.
+        List<Integer> lockChoices = new ArrayList<>(List.of(15, 30, 60, 120, 300, 600, 0));
+        if (!lockChoices.contains(settings.secureLockSeconds())) {
+            lockChoices.add(0, settings.secureLockSeconds()); // a value typed into settings.json
+        }
+        javafx.scene.control.ComboBox<Integer> lockAfter = new javafx.scene.control.ComboBox<>(
+                javafx.collections.FXCollections.observableArrayList(lockChoices));
+        lockAfter.setConverter(new javafx.util.StringConverter<>() {
+            @Override
+            public String toString(Integer seconds) {
+                if (seconds == null) {
+                    return "";
+                }
+                return seconds == 0 ? "never" : seconds < 60 ? seconds + " seconds"
+                        : seconds == 60 ? "1 minute" : (seconds / 60) + " minutes";
+            }
+
+            @Override
+            public Integer fromString(String text) {
+                return null;
+            }
+        });
+        lockAfter.setValue(settings.secureLockSeconds());
+        javafx.scene.layout.HBox autoLockRow = new javafx.scene.layout.HBox(8,
+                new Label("Lock secure notes after"), lockAfter, new Label("without typing or clicking"));
+        autoLockRow.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        Label autoLockNote = new Label("Also when the window is minimised. Open notes blur while NextPad isn't the active window.");
+        autoLockNote.setWrapText(true);
+        autoLockNote.setStyle("-fx-text-fill: #6b7280; -fx-font-size: 12px;");
+
+        javafx.scene.control.Hyperlink changePassword = new javafx.scene.control.Hyperlink("Change NextPad password...");
+        changePassword.setPadding(javafx.geometry.Insets.EMPTY);
+
         javafx.scene.control.Hyperlink folder = new javafx.scene.control.Hyperlink("Open settings folder");
         folder.setOnAction(e -> getHostServices().showDocument(sessionManager.settingsFolder().toUri().toString()));
 
-        VBox content = new VBox(10, autoCloseRow, autoCloseNote, showAll, folder);
+        VBox content = new VBox(10, autoCloseRow, autoCloseNote, showAll, autoLockRow, autoLockNote, changePassword, folder);
         content.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
 
+        changePassword.setOnAction(e -> {
+            changePassword.getScene().getWindow().hide(); // one dialog at a time; Settings can be opened again
+            javafx.application.Platform.runLater(secureNotes::changeDevicePassword);
+        });
         String choice = AppDialog.show(primaryStage, AppDialog.Kind.INFO, null, "Settings", null, content,
                 java.util.List.of(new AppDialog.Choice("cancel", "Cancel", AppDialog.ButtonStyle.SECONDARY),
                         new AppDialog.Choice("save", "Save", AppDialog.ButtonStyle.PRIMARY)),
@@ -881,6 +1036,8 @@ public class NextPadApplication extends Application {
         days.increment(0); // commit a typed-in number
         settings.autoCloseUnusedTabs = autoClose.isSelected();
         settings.autoCloseAfterDays = days.getValue();
+        settings.secureNotesLockAfterSeconds = lockAfter.getValue() == null ? Settings.DEFAULT_SECURE_LOCK_SECONDS : lockAfter.getValue();
+        secureNotes.refreshStatus();
         sessionManager.saveSettings();
         toolBar.getShowAllCharactersButton().setSelected(showAll.isSelected()); // saves itself
         sessionManager.autoCloseUnusedTabs(); // apply right away
@@ -1009,11 +1166,20 @@ public class NextPadApplication extends Application {
 
     private void setupStatusBarUpdates() {
         // Update status bar when editor tab changes
-        tabPane.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> {
+        tabPane.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> refreshActiveTabStatus());
+    }
+
+    /** The status bar for the active tab: text fields, a drawing summary, or a locked note. */
+    private void refreshActiveTabStatus() {
+        var newTab = tabPane.getSelectionModel().getSelectedItem();
+        {
             if (newTab == null) {
                 statusBar.showDrawingStatus(""); // nothing open: empty status bar
             }
-            if (newTab != null) {
+            Document active = tabPane.getDocument(newTab);
+            if (active != null && active.isLocked()) {
+                statusBar.showDrawingStatus("Secure note \u00B7 locked");
+            } else if (newTab != null) {
                 CodeEditor editor = tabPane.getActiveEditor();
                 DrawingPane drawing = tabPane.getActiveDrawing();
                 if (editor != null) {
@@ -1030,7 +1196,8 @@ public class NextPadApplication extends Application {
                     statusBar.showDrawingStatus(drawing.statusText());
                 }
             }
-        });
+        }
+        secureNotes.refreshStatus();
     }
 
     private final java.util.Set<CodeEditor> statusBarEditors =

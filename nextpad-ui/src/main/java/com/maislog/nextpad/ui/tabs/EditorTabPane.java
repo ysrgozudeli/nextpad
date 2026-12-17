@@ -124,32 +124,86 @@ public class EditorTabPane extends TabPane {
      * Creates a new editor tab for a document.
      */
     public Tab createTab(Document document) {
-        CodeEditor editor = new CodeEditor();
-        editor.bindDocument(document);
-        editor.setShowAllCharacters(showAllCharacters);
-        editor.setWordWrap(wordWrap);
-
         Tab tab = new Tab();
-        tab.setContent(editor);
-        updateTabTitle(tab, document);
-
-        // Update tab title when document is modified
-        document.setModified(false); // Reset modified state
-        editor.textProperty().addListener((obs, oldText, newText) -> {
-            updateTabTitle(tab, document);
-        });
-
         // Store tab reference in document user data for external updates
         tab.setUserData(document);
+        attachEditor(tab, document);
+        document.setModified(false); // Reset modified state
+        updateTabTitle(tab, document);
 
         installCloseHandler(tab, document);
 
-        editorMap.put(tab, editor);
         getTabs().add(tab);
         getSelectionModel().select(tab);
         focusEditor(tab); // also covers the case where the tab was already selected (e.g. the first tab)
 
         return tab;
+    }
+
+    /** A new editor for the document, shown in the tab. Keeps the document's modified flag. */
+    private CodeEditor attachEditor(Tab tab, Document document) {
+        boolean modified = document.isModified();
+        CodeEditor editor = new CodeEditor();
+        editor.bindDocument(document);
+        document.setModified(modified);
+        editor.setShowAllCharacters(showAllCharacters);
+        editor.setWordWrap(wordWrap);
+        // Update tab title when document is modified
+        editor.textProperty().addListener((obs, oldText, newText) -> updateTabTitle(tab, document));
+        tab.setContent(editor);
+        editorMap.put(tab, editor);
+        return editor;
+    }
+
+    // ------------------------------------------------------------------ secure notes
+
+    /** A tab for a locked secure note, showing the given lock screen instead of an editor. */
+    public Tab createLockedTab(Document document, javafx.scene.Node lockScreen) {
+        Tab tab = new Tab();
+        tab.setUserData(document);
+        tab.setContent(lockScreen);
+        updateTabTitle(tab, document);
+        installCloseHandler(tab, document);
+        getTabs().add(tab);
+        getSelectionModel().select(tab);
+        focusEditor(tab);
+        return tab;
+    }
+
+    /** Locks a text tab: its preview closes, its editor goes away and the lock screen takes its place. */
+    public void showLocked(Tab tab, javafx.scene.Node lockScreen) {
+        OpenPreview preview = previews.remove(tab);
+        if (preview != null) {
+            preview.dispose().run();
+        }
+        editorMap.remove(tab);
+        tab.setContent(lockScreen);
+        updateTabTitle(tab, getDocument(tab));
+        if (getSelectionModel().getSelectedItem() == tab) {
+            focusEditor(tab);
+        }
+    }
+
+    /** Unlocks a tab: an editor for its (now decrypted) document replaces the lock screen, fading in. */
+    public CodeEditor showUnlocked(Tab tab) {
+        Document document = getDocument(tab);
+        CodeEditor editor = attachEditor(tab, document);
+        updateTabTitle(tab, document);
+        javafx.animation.FadeTransition fade = new javafx.animation.FadeTransition(javafx.util.Duration.millis(180), editor);
+        fade.setFromValue(0.2);
+        fade.setToValue(1);
+        fade.play();
+        if (getSelectionModel().getSelectedItem() == tab) {
+            focusEditor(tab);
+        }
+        return editor;
+    }
+
+    private java.util.function.Function<Tab, List<javafx.scene.control.MenuItem>> tabMenuExtras = tab -> List.of();
+
+    /** Extra items at the top of every tab's right-click menu (e.g. "Protect with Password..."). */
+    public void setTabMenuExtras(java.util.function.Function<Tab, List<javafx.scene.control.MenuItem>> extras) {
+        this.tabMenuExtras = extras == null ? tab -> List.of() : extras;
     }
 
     /**
@@ -201,7 +255,16 @@ public class EditorTabPane extends TabPane {
         javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu(
                 pin, new javafx.scene.control.SeparatorMenuItem(),
                 close, closeOthers, closeRight, new javafx.scene.control.SeparatorMenuItem(), closeAll);
+        List<javafx.scene.control.MenuItem> extras = new java.util.ArrayList<>();
         menu.setOnShowing(e -> {
+            menu.getItems().removeAll(extras);
+            extras.clear();
+            List<javafx.scene.control.MenuItem> now = tabMenuExtras.apply(tab);
+            if (!now.isEmpty()) {
+                extras.addAll(now);
+                extras.add(new javafx.scene.control.SeparatorMenuItem());
+                menu.getItems().addAll(0, extras);
+            }
             int index = getTabs().indexOf(tab);
             pin.setText(isPinned(tab) ? "Unpin Tab" : "Pin Tab");
             closeOthers.setDisable(getTabs().size() < 2);
@@ -293,7 +356,7 @@ public class EditorTabPane extends TabPane {
             pinned.remove(tab);
         }
         tab.setClosable(!pin);
-        tab.setGraphic(pin ? pinIcon() : null);
+        updateTabGraphic(tab);
         // Pinned tabs first, keeping the order within each group.
         List<Tab> order = new java.util.ArrayList<>(getTabs());
         order.sort(java.util.Comparator.comparing(t -> !isPinned(t))); // stable sort
@@ -492,6 +555,8 @@ public class EditorTabPane extends TabPane {
                 editor.requestFocus();
             } else if (drawing != null && drawing.getScene() != null) {
                 drawing.focusCanvas();
+            } else if (tab.getContent() instanceof com.maislog.nextpad.ui.secure.LockView lock) {
+                lock.focusPassword();
             }
         });
     }
@@ -510,6 +575,27 @@ public class EditorTabPane extends TabPane {
             tab.getStyleClass().remove(MODIFIED_STYLE_CLASS);
         }
         tab.setText(title);
+        updateTabGraphic(tab);
+    }
+
+    /** The icons in front of a tab's title: a pin for pinned tabs, a gold padlock for secure notes. */
+    private void updateTabGraphic(Tab tab) {
+        Document document = getDocument(tab);
+        boolean secure = document != null && document.isSecure();
+        String key = (isPinned(tab) ? "pin" : "") + (secure ? "lock" : "");
+        if (key.equals(tab.getProperties().get("np-graphic"))) {
+            return; // unchanged (this runs on every keystroke)
+        }
+        tab.getProperties().put("np-graphic", key);
+        javafx.scene.layout.HBox icons = new javafx.scene.layout.HBox(3);
+        icons.setAlignment(javafx.geometry.Pos.CENTER);
+        if (isPinned(tab)) {
+            icons.getChildren().add(pinIcon());
+        }
+        if (secure) {
+            icons.getChildren().add(com.maislog.nextpad.ui.secure.LockView.tabIcon());
+        }
+        tab.setGraphic(icons.getChildren().isEmpty() ? null : icons);
     }
 
     /**

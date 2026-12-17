@@ -3,6 +3,28 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-17
+
+### Added
+- **Secure notes**: password-protected text notes for passwords, keys and tokens. *File > New Secure Note*, or
+  *File > Protect with Password* (`Ctrl+Shift+P`, also on the tab's right-click menu) for any text tab.
+  - **One NextPad password per computer**, chosen the first time you protect a note. Unlocking one note opens
+    every note with the same password. *Tools > Settings > Change NextPad password* switches the notes open in
+    NextPad; others switch when you next open them.
+  - A locked note shows an unlock screen right in its tab. Notes have a gold padlock on the tab and an
+    *Encrypted* badge in the status bar.
+  - **Visible only while you use them**: a note locks after 30 seconds without typing or clicking (15 seconds
+    to 10 minutes, or never, in *Settings*), the badge counts down the last 10 seconds, and notes also lock when
+    NextPad is minimised or with `Ctrl+Shift+L`. They blur while NextPad isn't the active window.
+  - Text copied from a secure note is cleared from the clipboard after 30 seconds.
+  - Files (`.npsecret`, or any name) are encrypted with AES-256-GCM and a PBKDF2-SHA256 key from your password,
+    using only Java's built-in cryptography. The file and the password are enough to open a note on any computer.
+    Unsaved changes are backed up encrypted, never as plain text, and previews are off for secure notes.
+  - A forgotten password can't be recovered.
+- When you paste or type something that looks like a password, API key, token or private key into a plain note,
+  NextPad offers once to protect it.
+- *Tools > Insert Strong Password* (`Ctrl+Shift+K`): 20 random characters at the cursor.
+
 ## [0.6.1] - 2026-12-16
 
 ### Fixed

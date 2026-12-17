@@ -1,5 +1,7 @@
 package com.maislog.nextpad.core.document;
 
+import com.maislog.nextpad.core.security.SecureNote;
+
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -122,6 +124,61 @@ public class Document {
     public String getContentForSave() {
         String text = content.replace("\r\n", "\n");
         return lineEnding == LineEnding.CRLF ? text.replace("\n", "\r\n") : text;
+    }
+
+    // ------------------------------------------------------------------ secure notes
+
+    /** The key of an open (unlocked) secure note, or null. */
+    private SecureNote.Key secureKey;
+    /** The encrypted file content of a locked secure note, or null if it is not locked. */
+    private String lockedContent;
+
+    /** Whether this is an encrypted note (open or locked). */
+    public boolean isSecure() {
+        return secureKey != null || lockedContent != null;
+    }
+
+    /** Whether this is a locked secure note: its text is not in memory, only the encrypted file content. */
+    public boolean isLocked() {
+        return lockedContent != null;
+    }
+
+    /** Makes this an open secure note with the given key (null: an ordinary document again). */
+    public void setSecureKey(SecureNote.Key key) {
+        this.secureKey = key;
+    }
+
+    /**
+     * Locks the note: keeps only its encrypted file content and forgets the text and key. The modified
+     * flag stays, so unsaved changes are still saved (encrypted) or asked about.
+     */
+    public void lock(String encryptedContent) {
+        this.lockedContent = Objects.requireNonNull(encryptedContent);
+        this.secureKey = null;
+        this.content = "";
+    }
+
+    /** Unlocks the note with its key and text (as read from the file; CRLF is turned into LF). */
+    public void unlock(SecureNote.Key key, String text) {
+        this.secureKey = Objects.requireNonNull(key);
+        this.lockedContent = null;
+        this.content = Objects.requireNonNullElse(text, "").replace("\r\n", "\n");
+    }
+
+    /** The encrypted content of a locked note, or null. */
+    public String getLockedContent() {
+        return lockedContent;
+    }
+
+    /**
+     * What to write to the file: the encrypted note for a secure note (locked or open), else
+     * {@link #getContentForSave()}.
+     */
+    public String getFileContent() {
+        if (lockedContent != null) {
+            return lockedContent;
+        }
+        return secureKey != null ? secureKey.seal(getContentForSave()) : getContentForSave();
     }
 
     public enum LineEnding {

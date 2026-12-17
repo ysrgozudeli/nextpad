@@ -93,3 +93,22 @@
 .np-toast-action:hover {
     -fx-underline: true;
 }
+
+/* Secure notes: password fields on the lock screen and in password dialogs */
+.np-lock-field {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 7;
+    -fx-border-color: #d3d7dd;
+    -fx-border-radius: 7;
+    -fx-padding: 7 10 7 10;
+    -fx-font-size: 13px;
+}
+
+.np-lock-field:focused {
+    -fx-border-color: #b7861b;
+    -fx-effect: dropshadow(gaussian, rgba(183, 134, 27, 0.35), 6, 0.3, 0, 0);
+}
+
+.np-lock-message {
+    -fx-font-size: 12px;
+}

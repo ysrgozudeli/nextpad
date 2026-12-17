@@ -27,6 +27,9 @@ public class AppMenuBar extends MenuBar {
         MenuItem openItem = createMenuItem("Open", "Ctrl+O");
         MenuItem saveItem = createMenuItem("Save", "Ctrl+S");
         MenuItem saveAsItem = createMenuItem("Save As", "Ctrl+Shift+S");
+        MenuItem newSecureItem = createMenuItem("New Secure Note", null);
+        MenuItem protectItem = createMenuItem("Protect with Password...", "Ctrl+Shift+P");
+        MenuItem lockItem = createMenuItem("Lock Secure Notes", "Ctrl+Shift+L");
         MenuItem closeItem = createMenuItem("Close Tab", "Ctrl+W");
         MenuItem reopenClosedItem = createMenuItem("Reopen Closed Tab", "Shortcut+Shift+T");
         MenuItem exitItem = createMenuItem("Exit", "Alt+F4");
@@ -37,6 +40,8 @@ public class AppMenuBar extends MenuBar {
                 newItem, newDrawingItem, openItem, recentFilesMenu,
                 new SeparatorMenuItem(),
                 saveItem, saveAsItem,
+                new SeparatorMenuItem(),
+                newSecureItem, protectItem, lockItem,
                 new SeparatorMenuItem(),
                 closeItem, reopenClosedItem,
                 new SeparatorMenuItem(),
@@ -89,6 +94,7 @@ public class AppMenuBar extends MenuBar {
         // Ctrl+Enter is handled by the editor itself; shown here so people can find it.
         MenuItem toggleTaskItem = createMenuItem("Toggle Checklist Item", "Shortcut+Enter");
         MenuItem decodeJwtItem = createMenuItem("Decode JWT", "Ctrl+Shift+J");
+        MenuItem insertPasswordItem = createMenuItem("Insert Strong Password", "Ctrl+Shift+K");
         MenuItem settingsItem = createMenuItem("Settings", "Ctrl+,");
 
         MenuItem explainCronItem = createMenuItem("Explain Cron", "Ctrl+Shift+E");
@@ -96,7 +102,7 @@ public class AppMenuBar extends MenuBar {
         MenuItem markdownPreviewItem = createMenuItem("Markdown Preview", "Ctrl+Shift+V");
         MenuItem drawOnScreenItem = createMenuItem("Draw on Screen", "Ctrl+Shift+H");
 
-        toolsMenu.getItems().addAll(drawingItem, new SeparatorMenuItem(), newChecklistItem, toggleTaskItem, new SeparatorMenuItem(), decodeJwtItem, explainCronItem, mermaidPreviewItem, markdownPreviewItem,
+        toolsMenu.getItems().addAll(drawingItem, new SeparatorMenuItem(), newChecklistItem, toggleTaskItem, new SeparatorMenuItem(), decodeJwtItem, explainCronItem, insertPasswordItem, mermaidPreviewItem, markdownPreviewItem,
                 new SeparatorMenuItem(), drawOnScreenItem,
                 new SeparatorMenuItem(), settingsItem);
 

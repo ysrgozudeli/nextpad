@@ -109,6 +109,17 @@ public final class AppDialog {
     /** As {@link #show(Window, Kind, Node, String, String, List, String, String)}, with extra content. */
     public static String show(Window owner, Kind kind, Node icon, String title, String message, Node extra,
                               List<Choice> choices, String defaultId, String cancelId) {
+        return show(owner, kind, icon, title, message, extra, choices, defaultId, cancelId, null, null);
+    }
+
+    /**
+     * As above, for dialogs with input: {@code accept} is asked before a button closes the dialog and
+     * may keep it open (e.g. to show what is wrong with the input) by returning false. Esc always closes.
+     * {@code initialFocus} gets the keyboard focus instead of the default button (e.g. a text field).
+     */
+    public static String show(Window owner, Kind kind, Node icon, String title, String message, Node extra,
+                              List<Choice> choices, String defaultId, String cancelId,
+                              java.util.function.Predicate<String> accept, Node initialFocusNode) {
         Stage stage = new Stage(StageStyle.TRANSPARENT);
         if (owner != null) {
             stage.initOwner(owner);
@@ -163,6 +174,9 @@ public final class AppDialog {
                 case DANGER -> "np-btn-danger";
             });
             button.setOnAction(e -> {
+                if (accept != null && !choice.id().equals(cancelId) && !accept.test(choice.id())) {
+                    return;
+                }
                 result[0] = choice.id();
                 stage.close();
             });
@@ -202,7 +216,7 @@ public final class AppDialog {
         scene.getStylesheets().add(STYLESHEET);
         stage.setScene(scene);
 
-        Button initialFocus = focus;
+        Node initialFocus = initialFocusNode != null ? initialFocusNode : focus;
         stage.setOnShown(e -> {
             if (owner != null) { // centre on the app window, slightly above the middle
                 stage.setX(owner.getX() + (owner.getWidth() - stage.getWidth()) / 2);
