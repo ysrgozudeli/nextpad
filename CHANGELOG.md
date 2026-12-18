@@ -3,6 +3,14 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2026-12-18
+
+### Changed
+- In drawings, the shape you just drew stays selected while its tool stays active, so the toolbar can restyle
+  it (colour, fill, line style, font size) before you draw the next one; it gets an outline, without resize
+  handles. Drawing the next shape, Esc or picking another drawing tool deselects it, and the Select tool keeps
+  it selected. Pen strokes are the exception: with the pen, a new colour applies to the next stroke only.
+
 ## [0.8.0] - 2026-12-18
 
 ### Added

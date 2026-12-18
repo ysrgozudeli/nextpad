@@ -560,7 +560,7 @@ public class DrawingPane extends BorderPane {
         double x = clamp(center.x() - size[0] / 2, 0, CANVAS_WIDTH - size[0]);
         double y = clamp(center.y() - size[1] / 2, 0, CANVAS_HEIGHT - size[1]);
         Shape component = newShape(type, List.of(new Point(x, y), new Point(x + size[0], y + size[1])));
-        addShape(component);
+        addDrawnShape(component);
         editLabel(component); // name it right away
     }
 
@@ -716,6 +716,10 @@ public class DrawingPane extends BorderPane {
         surface.requestFocus();
         Point p = new Point(e.getX(), e.getY());
         gestureChanged = false;
+        if (tool != Tool.SELECT && !selection.isEmpty()) {
+            selection.clear(); // drawing the next shape: the last one stops being selected
+            redraw();
+        }
         switch (tool) {
             case SELECT -> {
                 if (e.getClickCount() == 2) {
@@ -924,7 +928,7 @@ public class DrawingPane extends BorderPane {
                     Point a = preview.points().get(0);
                     Point b = preview.points().get(1);
                     if (Math.hypot(b.x() - a.x(), b.y() - a.y()) > 2) {
-                        addShape(preview);
+                        addDrawnShape(preview);
                     }
                 }
                 preview = null;
@@ -943,7 +947,7 @@ public class DrawingPane extends BorderPane {
                     if (Math.abs(b.x() - a.x()) < 8 || Math.abs(b.y() - a.y()) < 8) {
                         placeComponent(component.type(), a); // a click: default size, centred on the click
                     } else {
-                        addShape(component);
+                        addDrawnShape(component);
                         editLabel(component); // name it right away
                     }
                 }
@@ -1170,7 +1174,7 @@ public class DrawingPane extends BorderPane {
         String text = field.getText();
         if (text != null && !text.isBlank()) {
             Point p = (Point) field.getUserData();
-            addShape(Shape.of(ShapeType.TEXT, toHex(lineColorButton.getValue()), widthBox.getValue(), false,
+            addDrawnShape(Shape.of(ShapeType.TEXT, toHex(lineColorButton.getValue()), widthBox.getValue(), false,
                     List.of(p), text, field.getFont().getSize()));
         }
     }
@@ -1242,6 +1246,18 @@ public class DrawingPane extends BorderPane {
         pushUndo();
         shapes.add(shape);
         changed();
+    }
+
+    /**
+     * Adds a shape the user just drew and keeps it selected (the tool stays active), so the toolbar can
+     * restyle it before the next one is drawn. Pen strokes are not added this way: with the pen, a new
+     * colour means "from now on", not "recolour the last stroke".
+     */
+    private void addDrawnShape(Shape shape) {
+        selection.clear();
+        selection.add(shape.id());
+        addShape(shape);
+        syncControlsFromSelection();
     }
 
     public void undo() {
@@ -1350,7 +1366,7 @@ public class DrawingPane extends BorderPane {
             gc.strokeRect(m.getMinX(), m.getMinY(), m.getWidth(), m.getHeight());
             gc.setLineDashes((double[]) null);
         }
-        if (!selection.isEmpty()) {
+        if (!selection.isEmpty() && tool == Tool.SELECT) { // drawing tools draw on a press, so no handles
             for (Point h : selectionHandles()) {
                 gc.setFill(Color.WHITE);
                 gc.fillRect(h.x() - HANDLE_SIZE / 2, h.y() - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE);
