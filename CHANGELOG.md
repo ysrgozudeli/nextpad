@@ -3,6 +3,18 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Line styles** in drawings: solid, dashed or dotted lines, arrows, rectangles, ellipses and pen strokes.
+- **No fill**: the fill colour menu starts with a "No fill" swatch, so boxes, ellipses and components can be
+  transparent. Picking a fill again brings the shape's earlier colour back.
+- Colour menus with a palette, a hex field (`#1971c2` or a colour name) and a custom colour picker.
+
+### Changed
+- The drawing toolbar is regrouped: tools, then style (line colour, width and style; fill; font size), then
+  arrange, undo/redo and export. Controls that don't apply to the selection or the current tool are greyed out.
+
 ## [0.7.0] - 2026-12-17
 
 ### Added

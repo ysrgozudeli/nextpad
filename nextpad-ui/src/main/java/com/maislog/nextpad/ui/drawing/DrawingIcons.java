@@ -106,11 +106,23 @@ final class DrawingIcons {
 
     /** Paint bucket whose paint shows the current fill colour. */
     static Node fill(Color paint) {
+        if (paint == null) { // no fill: an empty bucket
+            return icon(path("M3 10 L9.5 3.5 L16 10 L9.5 16.5 Z", Color.WHITE, 1.4));
+        }
         return icon(
                 path("M3 10 L9.5 3.5 L16 10 L9.5 16.5 Z", Color.WHITE, 1.4),
                 path("M3 10 L16 10 L9.5 16.5 Z", paint, 1.4),
                 path("M17.5 12 C17.5 12 19.5 15 19.5 16.2 C19.5 17.3 18.6 18 17.5 18 "
                         + "C16.4 18 15.5 17.3 15.5 16.2 C15.5 15 17.5 12 17.5 12 Z", paint, 0.8));
+    }
+
+    /** A pen drawing a box outline: "line colour" (outlines, lines, arrows, text). */
+    static Node lineColor() {
+        Rectangle box = rect(2.5, 6.5, 11, 10);
+        box.setStrokeWidth(1.4);
+        return icon(box,
+                path("M9 11.5 L9.8 8.8 L16.4 2.2 L18.3 4.1 L11.7 10.7 Z", Color.web("#f5c242"), 1.1),
+                path("M9 11.5 L9.8 8.8 L11.7 10.7 Z", Color.web("#f2d9b3"), 0.9));
     }
 
     /** A large and a small "A": "font size". */
@@ -195,6 +207,18 @@ final class DrawingIcons {
         return icon(path("M3 12 L3 17.5 L17 17.5 L17 12", null, 1.6),
                 line(10, 13.5, 10, 3, 1.6),
                 path("M6 7 L10 3 L14 7", null, 1.6));
+    }
+
+    /** A short line drawn solid, dashed or dotted (dashes as {@code LineStyle.dashes} gives them), for the style picker. */
+    static Node lineStyle(double[] dashes) {
+        Line l = line(2, 10, 30, 10, 2);
+        if (dashes != null) {
+            for (double d : dashes) {
+                l.getStrokeDashArray().add(d);
+            }
+        }
+        Rectangle bounds = new Rectangle(32, SIZE, Color.TRANSPARENT);
+        return new Group(bounds, l);
     }
 
     /** A horizontal stroke of the given thickness, for the line-width picker. */

@@ -55,6 +55,32 @@ class DrawingDataTest {
     }
 
     @Test
+    void roundTripsLineStylesAndStoresSolidAsNothing() {
+        Shape arrow = Shape.of(ShapeType.ARROW, "#000000", 2, false, List.of(new Point(0, 0), new Point(50, 0)), null, 0)
+                .withLineStyle(DrawingData.LineStyle.DASHED);
+        Shape box = Shape.of(ShapeType.RECTANGLE, "#000000", 2, false, List.of(new Point(0, 0), new Point(9, 9)), null, 0)
+                .withLineStyle(DrawingData.LineStyle.DOTTED);
+        Shape line = Shape.of(ShapeType.LINE, "#000000", 2, false, List.of(new Point(0, 0), new Point(9, 9)), null, 0)
+                .withLineStyle(DrawingData.LineStyle.SOLID);
+
+        String json = DrawingData.toJson(List.of(arrow, box, line));
+        assertEquals(List.of(arrow, box, line), DrawingData.fromJson(json));
+        assertEquals(DrawingData.LineStyle.DASHED, DrawingData.fromJson(json).get(0).effectiveLineStyle());
+        assertEquals(2, json.split("lineStyle", -1).length - 1, "solid lines write no lineStyle, as older files");
+        assertEquals(DrawingData.LineStyle.SOLID, line.effectiveLineStyle());
+        // Moving or restyling keeps the line style.
+        assertEquals(DrawingData.LineStyle.DASHED, arrow.translate(5, 5).withStyle("#ff0000", 3, false, null, 12).effectiveLineStyle());
+    }
+
+    @Test
+    void unknownLineStylesFromANewerNextPadDrawSolid() {
+        String json = DrawingData.toJson(List.of(Shape.of(ShapeType.LINE, "#000000", 2, false,
+                List.of(new Point(0, 0), new Point(9, 9)), null, 0).withLineStyle(DrawingData.LineStyle.DASHED)))
+                .replace("DASHED", "WAVY");
+        assertEquals(DrawingData.LineStyle.SOLID, DrawingData.fromJson(json).get(0).effectiveLineStyle());
+    }
+
+    @Test
     void fillColorAndStyleChanges() {
         Shape box = Shape.of(ShapeType.RECTANGLE, "#000000", 2, false, List.of(new Point(0, 0), new Point(10, 10)), null, 0);
         assertEquals("#000000", box.effectiveFillColor()); // old files: fill = outline colour

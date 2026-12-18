@@ -20,7 +20,6 @@ import javafx.scene.input.ScrollEvent;
 import javafx.scene.transform.Scale;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
-import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
@@ -43,6 +42,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.StrokeLineCap;
@@ -107,6 +107,11 @@ public class DrawingPane extends BorderPane {
             return ordinal() >= SERVICE.ordinal();
         }
 
+        /** The shape this tool draws, or null (select, eraser). */
+        ShapeType shapeType() {
+            return this == SELECT || this == ERASER ? null : ShapeType.valueOf(name());
+        }
+
         /** "Gateway (G)", or just the name for tools without a key. */
         String labelWithKey() {
             return key == null ? label : label + " (" + key + ")";
@@ -148,11 +153,22 @@ public class DrawingPane extends BorderPane {
     private final Canvas canvas = new Canvas(CANVAS_WIDTH, CANVAS_HEIGHT);
     private final Pane surface = new Pane(canvas);
     private final Map<Tool, ToggleButton> toolButtons = new EnumMap<>(Tool.class);
-    private final ColorPicker colorPicker = new ColorPicker(Color.web("#1e1e1e"));
-    private final ColorPicker fillColorPicker = new ColorPicker(Color.web("#cfe2ff"));
+    private final ColorSwatchButton lineColorButton = new ColorSwatchButton(Color.web("#1e1e1e"),
+            c -> DrawingIcons.lineColor(), false, null, "Line colour: outlines, lines, arrows and text");
+    /** The fill colour, or no fill (null). */
+    private final ColorSwatchButton fillButton = new ColorSwatchButton(null,
+            DrawingIcons::fill, true, "No fill", "Fill colour of boxes, ellipses and components (or no fill)");
     private final ComboBox<Integer> widthBox = new ComboBox<>();
+    private final ComboBox<DrawingData.LineStyle> lineStyleBox = new ComboBox<>();
     private final ComboBox<Integer> fontSizeBox = new ComboBox<>();
-    private final ToggleButton fillBox = new ToggleButton();
+    private final javafx.scene.control.Label fontSizeLabel = new javafx.scene.control.Label();
+    private Button frontButton;
+    private Button backButton;
+    private Button groupButton;
+    private Button ungroupButton;
+    private Button undoButton;
+    private Button redoButton;
+    private Button clearButton;
     private boolean syncingControls;
     private ScrollPane scroll;
 
@@ -345,7 +361,9 @@ public class DrawingPane extends BorderPane {
             toolboxColumn.setManaged(is); // a closed toolbox gives its room back to the canvas
             focusCanvas();
         });
-        bar.getItems().addAll(new Separator(), toolboxButton);
+        Button insertImageButton = iconButton(DrawingIcons.insertImage(),
+                "Insert image... (or paste a screenshot with Ctrl+V, or drop a file)", this::insertImageWithDialog);
+        bar.getItems().addAll(new Separator(), toolboxButton, insertImageButton);
         // Keep one tool always selected.
         group.selectedToggleProperty().addListener((obs, old, now) -> {
             if (now == null && old != null) {
@@ -359,53 +377,50 @@ public class DrawingPane extends BorderPane {
         widthBox.setTooltip(new Tooltip("Line width"));
         widthBox.setCellFactory(list -> new WidthCell(false));
         widthBox.setButtonCell(new WidthCell(true));
-        widthBox.setPrefWidth(96); // compact, so the toolbar fits narrower windows
+        widthBox.setPrefWidth(84); // compact, so the toolbar fits narrower windows
+
+        // Line style: solid, dashed, dotted; each entry shows what it looks like.
+        lineStyleBox.getItems().addAll(DrawingData.LineStyle.values());
+        lineStyleBox.setValue(DrawingData.LineStyle.SOLID);
+        lineStyleBox.setTooltip(new Tooltip("Line style: solid, dashed or dotted (lines, arrows, rectangles, ellipses, pen)"));
+        lineStyleBox.setCellFactory(list -> new LineStyleCell(false));
+        lineStyleBox.setButtonCell(new LineStyleCell(true));
+        lineStyleBox.setPrefWidth(76);
 
         fontSizeBox.getItems().addAll(8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72);
         fontSizeBox.setValue(16);
         fontSizeBox.setTooltip(new Tooltip("Font size"));
         fontSizeBox.setVisibleRowCount(12);
 
-        colorPicker.setTooltip(new Tooltip("Outline and text colour"));
-        colorPicker.setStyle("-fx-color-label-visible: false;"); // compact swatch, no hex text
-        fillColorPicker.setTooltip(new Tooltip("Fill colour"));
-        fillColorPicker.setStyle("-fx-color-label-visible: false;");
-
-        fillBox.setTooltip(new Tooltip("Fill shapes on/off"));
-        updateFillIcon();
-
-        Button undoButton = iconButton(DrawingIcons.undo(), "Undo (Ctrl+Z)", () -> { undo(); focusCanvas(); });
-        Button redoButton = iconButton(DrawingIcons.redo(), "Redo (Ctrl+Y)", () -> { redo(); focusCanvas(); });
-        Button clearButton = iconButton(DrawingIcons.clear(), "Clear drawing", () -> { clear(); focusCanvas(); });
+        undoButton = iconButton(DrawingIcons.undo(), "Undo (Ctrl+Z)", () -> { undo(); focusCanvas(); });
+        redoButton = iconButton(DrawingIcons.redo(), "Redo (Ctrl+Y)", () -> { redo(); focusCanvas(); });
+        clearButton = iconButton(DrawingIcons.clear(), "Clear drawing", () -> { clear(); focusCanvas(); });
         Button exportButton = iconButton(DrawingIcons.export(), "Export as PNG image...", this::exportPngWithDialog);
 
         // Changing a style applies it to the selected shape (if any) and to new shapes.
         // (Value listeners rather than onAction, so every way of changing a control counts.)
-        colorPicker.valueProperty().addListener((obs, old, now) -> styleControlChanged());
+        lineColorButton.valueProperty().addListener((obs, old, now) -> styleControlChanged());
         widthBox.valueProperty().addListener((obs, old, now) -> styleControlChanged());
+        lineStyleBox.valueProperty().addListener((obs, old, now) -> styleControlChanged());
         fontSizeBox.valueProperty().addListener((obs, old, now) -> styleControlChanged());
-        fillBox.selectedProperty().addListener((obs, old, now) -> styleControlChanged());
-        fillColorPicker.valueProperty().addListener((obs, old, now) -> {
-            if (!syncingControls) {
-                fillBox.setSelected(true); // picking a fill colour turns fill on
-            }
-            styleControlChanged();
-        });
+        fillButton.valueProperty().addListener((obs, old, now) -> styleControlChanged());
 
-        Button insertImageButton = iconButton(DrawingIcons.insertImage(),
-                "Insert image... (or paste a screenshot with Ctrl+V, or drop a file)", this::insertImageWithDialog);
-        Button frontButton = iconButton(DrawingIcons.bringToFront(), "Bring to front (Ctrl+Shift+])", () -> { bringToFront(); focusCanvas(); });
-        Button backButton = iconButton(DrawingIcons.sendToBack(), "Send to back (Ctrl+Shift+[)", () -> { sendToBack(); focusCanvas(); });
-        Button groupButton = iconButton(DrawingIcons.group(), "Group (Ctrl+G)", () -> { groupSelection(); focusCanvas(); });
-        Button ungroupButton = iconButton(DrawingIcons.ungroup(), "Ungroup (Ctrl+Shift+G)", () -> { ungroupSelection(); focusCanvas(); });
-        bar.getItems().addAll(insertImageButton, new Separator(),
-                frontButton, backButton, groupButton, ungroupButton, new Separator(),
-                colorPicker, widthBox,
-                new Separator(),
-                fillBox, fillColorPicker,
-                new Separator(),
-                DrawingIcons.fontSize(), fontSizeBox,
-                new Separator(), undoButton, redoButton, clearButton, new Separator(), exportButton);
+        frontButton = iconButton(DrawingIcons.bringToFront(), "Bring to front (Ctrl+Shift+])", () -> { bringToFront(); focusCanvas(); });
+        backButton = iconButton(DrawingIcons.sendToBack(), "Send to back (Ctrl+Shift+[)", () -> { sendToBack(); focusCanvas(); });
+        groupButton = iconButton(DrawingIcons.group(), "Group (Ctrl+G)", () -> { groupSelection(); focusCanvas(); });
+        ungroupButton = iconButton(DrawingIcons.ungroup(), "Ungroup (Ctrl+Shift+G)", () -> { ungroupSelection(); focusCanvas(); });
+        // Style right after the tools (pick a tool, then how it draws): line, fill, text.
+        fontSizeLabel.setGraphic(DrawingIcons.fontSize());
+        fontSizeLabel.setTooltip(new Tooltip("Font size of text and labels"));
+        HBox lineGroup = new HBox(3, lineColorButton, widthBox, lineStyleBox);
+        HBox textGroup = new HBox(2, fontSizeLabel, fontSizeBox);
+        lineGroup.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        textGroup.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        bar.getItems().addAll(new Separator(),
+                lineGroup, fillButton, textGroup,
+                new Separator(), frontButton, backButton, groupButton, ungroupButton,
+                new Separator(), undoButton, redoButton, clearButton,
+                new Separator(), exportButton);
         return bar;
     }
 
@@ -430,6 +445,28 @@ public class DrawingPane extends BorderPane {
             super.updateItem(width, empty);
             setText(empty || width == null ? null : compact ? String.valueOf(width) : width + " px");
             setGraphic(empty || width == null ? null : DrawingIcons.lineWidth(width));
+        }
+    }
+
+    /** Shows a line in the style, plus its name in the list ("- - -  Dashed"). */
+    private static final class LineStyleCell extends javafx.scene.control.ListCell<DrawingData.LineStyle> {
+        private final boolean compact;
+
+        LineStyleCell(boolean compact) {
+            this.compact = compact;
+        }
+
+        @Override
+        protected void updateItem(DrawingData.LineStyle style, boolean empty) {
+            super.updateItem(style, empty);
+            if (empty || style == null) {
+                setText(null);
+                setGraphic(null);
+                return;
+            }
+            String name = style.name().charAt(0) + style.name().substring(1).toLowerCase(java.util.Locale.ROOT);
+            setText(compact ? null : name);
+            setGraphic(DrawingIcons.lineStyle(style.dashes(2)));
         }
     }
 
@@ -527,13 +564,7 @@ public class DrawingPane extends BorderPane {
         editLabel(component); // name it right away
     }
 
-    /** The bucket icon shows the current fill colour. */
-    private void updateFillIcon() {
-        fillBox.setGraphic(DrawingIcons.fill(fillColorPicker.getValue()));
-    }
-
     private void styleControlChanged() {
-        updateFillIcon();
         if (syncingControls) {
             return;
         }
@@ -548,6 +579,7 @@ public class DrawingPane extends BorderPane {
         }
         List<Shape> updated = new ArrayList<>(shapes);
         boolean anyChange = false;
+        Color fill = fillButton.getValue();
         for (int i = 0; i < shapes.size(); i++) {
             Shape s = shapes.get(i);
             if (!selection.contains(s.id()) || s.type() == ShapeType.IMAGE) {
@@ -555,11 +587,14 @@ public class DrawingPane extends BorderPane {
             }
             boolean fillable = s.isNode();
             Shape restyled = s.withStyle(
-                    toHex(colorPicker.getValue()),
+                    toHex(lineColorButton.getValue()),
                     widthBox.getValue(),
-                    fillable && fillBox.isSelected(),
-                    fillable ? toHex(fillColorPicker.getValue()) : s.fillColor(),
+                    fillable && fill != null,
+                    fillable && fill != null ? toHex(fill) : s.fillColor(), // no fill keeps the colour for later
                     hasFont(s.type()) ? fontSizeBox.getValue() : s.fontSize());
+            if (DrawingData.LineStyle.appliesTo(s.type())) {
+                restyled = restyled.withLineStyle(lineStyleBox.getValue());
+            }
             if (!restyled.equals(s)) {
                 updated.set(i, restyled);
                 anyChange = true;
@@ -573,6 +608,48 @@ public class DrawingPane extends BorderPane {
         }
     }
 
+    /**
+     * Enables only the controls that do something now: style controls that apply to the selection (or,
+     * with nothing selected, to what the current tool draws), arrange buttons when something is
+     * selected, undo/redo when there is something to undo/redo.
+     */
+    private void updateControlStates() {
+        if (undoButton == null) {
+            return; // toolbar not built yet
+        }
+        List<ShapeType> types = shapes.stream()
+                .filter(s -> selection.contains(s.id()) && s.type() != ShapeType.IMAGE)
+                .map(Shape::type).distinct().toList();
+        boolean styleTarget;
+        if (!selection.isEmpty()) {
+            styleTarget = !types.isEmpty();
+        } else if (tool == Tool.SELECT) {
+            styleTarget = true; // the styles new shapes get
+            types = List.of(ShapeType.values());
+        } else {
+            types = tool.shapeType() == null ? List.of() : List.of(tool.shapeType());
+            styleTarget = !types.isEmpty();
+        }
+        boolean lineStyle = types.stream().anyMatch(DrawingData.LineStyle::appliesTo);
+        boolean fill = types.stream().anyMatch(ShapeType::isNode);
+        boolean font = types.stream().anyMatch(DrawingPane::hasFont);
+        lineColorButton.setDisable(!styleTarget);
+        widthBox.setDisable(!styleTarget || types.stream().allMatch(t -> t == ShapeType.TEXT));
+        lineStyleBox.setDisable(!lineStyle);
+        fillButton.setDisable(!fill);
+        fontSizeBox.setDisable(!font);
+        fontSizeLabel.setDisable(!font);
+
+        boolean selected = !selection.isEmpty();
+        frontButton.setDisable(!selected);
+        backButton.setDisable(!selected);
+        groupButton.setDisable(selection.size() < 2);
+        ungroupButton.setDisable(shapes.stream().noneMatch(s -> selection.contains(s.id()) && s.groupId() != null));
+        undoButton.setDisable(undoStack.isEmpty());
+        redoButton.setDisable(redoStack.isEmpty());
+        clearButton.setDisable(shapes.isEmpty());
+    }
+
     /** Shows the selected shape's style in the toolbar. */
     private void syncControlsFromSelection() {
         Shape s = shapes.stream()
@@ -583,16 +660,18 @@ public class DrawingPane extends BorderPane {
         }
         syncingControls = true;
         try {
-            colorPicker.setValue(Color.web(s.color()));
+            lineColorButton.setValue(Color.web(s.color()));
             int width = Math.max(1, (int) Math.round(s.strokeWidth()));
             if (!widthBox.getItems().contains(width)) {
                 widthBox.getItems().add(width);
                 widthBox.getItems().sort(Integer::compare);
             }
             widthBox.setValue(width);
+            if (DrawingData.LineStyle.appliesTo(s.type())) {
+                lineStyleBox.setValue(s.effectiveLineStyle());
+            }
             if (s.isNode()) {
-                fillBox.setSelected(s.filled());
-                fillColorPicker.setValue(Color.web(s.effectiveFillColor()));
+                fillButton.setValue(s.filled() ? Color.web(s.effectiveFillColor()) : null);
             }
             if (hasFont(s.type())) {
                 int size = (int) Math.round(labelSize(s));
@@ -602,7 +681,6 @@ public class DrawingPane extends BorderPane {
                 }
                 fontSizeBox.setValue(size);
             }
-            updateFillIcon();
         } finally {
             syncingControls = false;
         }
@@ -967,7 +1045,7 @@ public class DrawingPane extends BorderPane {
         double fontSize = textSize();
         field.setFont(Font.font(FONT_FAMILY, fontSize));
         field.setStyle("-fx-background-color: rgba(255,255,255,0.85); -fx-border-color: #4a90d9; -fx-padding: 0 2 0 2;"
-                + "-fx-text-fill: " + toHex(colorPicker.getValue()) + ";");
+                + "-fx-text-fill: " + toHex(lineColorButton.getValue()) + ";");
         field.setPrefColumnCount(16);
         field.relocate(p.x() - 3, p.y() - 2);
         field.setUserData(p);
@@ -1092,7 +1170,7 @@ public class DrawingPane extends BorderPane {
         String text = field.getText();
         if (text != null && !text.isBlank()) {
             Point p = (Point) field.getUserData();
-            addShape(Shape.of(ShapeType.TEXT, toHex(colorPicker.getValue()), widthBox.getValue(), false,
+            addShape(Shape.of(ShapeType.TEXT, toHex(lineColorButton.getValue()), widthBox.getValue(), false,
                     List.of(p), text, field.getFont().getSize()));
         }
     }
@@ -1111,12 +1189,12 @@ public class DrawingPane extends BorderPane {
     // ------------------------------------------------------------------ model changes
 
     private Shape newShape(ShapeType type, List<Point> points) {
-        boolean fillable = type.isNode();
-        return Shape.of(type, toHex(colorPicker.getValue()), widthBox.getValue(),
-                fillable && fillBox.isSelected(), points, null, 0)
-                .withStyle(toHex(colorPicker.getValue()), widthBox.getValue(), fillable && fillBox.isSelected(),
-                        fillable ? toHex(fillColorPicker.getValue()) : null,
-                        hasFont(type) ? fontSizeBox.getValue() : 0);
+        Color fill = type.isNode() ? fillButton.getValue() : null;
+        return Shape.of(type, toHex(lineColorButton.getValue()), widthBox.getValue(), fill != null, points, null, 0)
+                .withStyle(toHex(lineColorButton.getValue()), widthBox.getValue(), fill != null,
+                        fill != null ? toHex(fill) : null,
+                        hasFont(type) ? fontSizeBox.getValue() : 0)
+                .withLineStyle(DrawingData.LineStyle.appliesTo(type) ? lineStyleBox.getValue() : DrawingData.LineStyle.SOLID);
     }
 
     /** Text shapes, and shapes with a label (nodes and arrows), have a font size. */
@@ -1222,6 +1300,7 @@ public class DrawingPane extends BorderPane {
 
     private void redraw() {
         onStatusChange.run();
+        updateControlStates();
         GraphicsContext gc = canvas.getGraphicsContext2D();
         gc.setTransform(renderScale, 0, 0, renderScale, 0, 0); // draw in drawing units at the render resolution
         gc.setFill(Color.WHITE);
@@ -1289,6 +1368,15 @@ public class DrawingPane extends BorderPane {
         gc.setLineWidth(w);
         gc.setLineCap(StrokeLineCap.ROUND);
         gc.setLineJoin(StrokeLineJoin.ROUND);
+        gc.setLineDashes(DrawingData.LineStyle.appliesTo(s.type()) ? s.effectiveLineStyle().dashes(w) : null);
+        try {
+            drawShapeBody(gc, s, color, w);
+        } finally {
+            gc.setLineDashes((double[]) null);
+        }
+    }
+
+    private void drawShapeBody(GraphicsContext gc, Shape s, Color color, double w) {
         List<Point> pts = s.points();
         switch (s.type()) {
             case PEN -> {
@@ -1763,7 +1851,7 @@ public class DrawingPane extends BorderPane {
                 }
             } else if (cb.hasString() && !cb.getString().isBlank()) {
                 Bounds view = visibleArea();
-                addShape(Shape.of(ShapeType.TEXT, toHex(colorPicker.getValue()), widthBox.getValue(), false,
+                addShape(Shape.of(ShapeType.TEXT, toHex(lineColorButton.getValue()), widthBox.getValue(), false,
                         List.of(new Point(view.getMinX() + 40, view.getMinY() + 40)), cb.getString().strip(),
                         fontSizeBox.getValue()));
                 selectLast();

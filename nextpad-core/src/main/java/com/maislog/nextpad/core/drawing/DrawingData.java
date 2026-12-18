@@ -64,6 +64,28 @@ public final class DrawingData {
         }
     }
 
+    /** How a shape's outline is drawn. Older NextPad versions ignore it and draw solid lines. */
+    public enum LineStyle {
+        SOLID, DASHED, DOTTED;
+
+        /** Whether shapes of this type can have a line style (lines, arrows, rectangles, ellipses, pen). */
+        public static boolean appliesTo(ShapeType type) {
+            return switch (type) {
+                case PEN, LINE, ARROW, RECTANGLE, ELLIPSE -> true;
+                default -> false;
+            };
+        }
+
+        /** The dash pattern for a line of this width (dash, gap, ...), or null for solid. */
+        public double[] dashes(double width) {
+            return switch (this) {
+                case SOLID -> null;
+                case DASHED -> new double[]{width * 3 + 6, width * 2 + 4};
+                case DOTTED -> new double[]{0.1, width * 2 + 3}; // round caps turn the tiny dashes into dots
+            };
+        }
+    }
+
     public record Point(double x, double y) {
         public Point translate(double dx, double dy) {
             return new Point(x + dx, y + dy);
@@ -82,7 +104,8 @@ public final class DrawingData {
      */
     public record Shape(String id, ShapeType type, String color, double strokeWidth, boolean filled,
                         String fillColor, List<Point> points, String text, double fontSize,
-                        String image, String label, String fromId, String toId, String groupId) {
+                        String image, String label, String fromId, String toId, String groupId,
+                        LineStyle lineStyle) {
 
         public Shape {
             points = points == null ? List.of() : List.copyOf(points);
@@ -91,13 +114,13 @@ public final class DrawingData {
         /** A shape with a fresh id and no label/connections. */
         public static Shape of(ShapeType type, String color, double strokeWidth, boolean filled,
                                List<Point> points, String text, double fontSize) {
-            return new Shape(newId(), type, color, strokeWidth, filled, null, points, text, fontSize, null, null, null, null, null);
+            return new Shape(newId(), type, color, strokeWidth, filled, null, points, text, fontSize, null, null, null, null, null, null);
         }
 
         /** An image shape spanning the two corner points. */
         public static Shape image(String dataUrl, Point topLeft, Point bottomRight) {
             return new Shape(newId(), ShapeType.IMAGE, "#000000", 0, false, null, List.of(topLeft, bottomRight),
-                    null, 0, dataUrl, null, null, null, null);
+                    null, 0, dataUrl, null, null, null, null, null);
         }
 
         /** The colour used to fill the shape. */
@@ -110,7 +133,7 @@ public final class DrawingData {
         public Shape withStyle(String newColor, double newStrokeWidth, boolean newFilled, String newFillColor,
                                double newFontSize) {
             return new Shape(id, type, newColor, newStrokeWidth, newFilled, newFillColor, points, text, newFontSize,
-                    image, label, fromId, toId, groupId);
+                    image, label, fromId, toId, groupId, lineStyle);
         }
 
         public Shape translate(double dx, double dy) {
@@ -122,29 +145,41 @@ public final class DrawingData {
         }
 
         public Shape withPoints(List<Point> newPoints) {
-            return new Shape(id, type, color, strokeWidth, filled, fillColor, newPoints, text, fontSize, image, label, fromId, toId, groupId);
+            return new Shape(id, type, color, strokeWidth, filled, fillColor, newPoints, text, fontSize, image, label, fromId, toId, groupId, lineStyle);
         }
 
         public Shape withLabel(String newLabel) {
             String value = newLabel == null || newLabel.isBlank() ? null : newLabel;
-            return new Shape(id, type, color, strokeWidth, filled, fillColor, points, text, fontSize, image, value, fromId, toId, groupId);
+            return new Shape(id, type, color, strokeWidth, filled, fillColor, points, text, fontSize, image, value, fromId, toId, groupId, lineStyle);
         }
 
         public Shape withText(String newText) {
-            return new Shape(id, type, color, strokeWidth, filled, fillColor, points, newText, fontSize, image, label, fromId, toId, groupId);
+            return new Shape(id, type, color, strokeWidth, filled, fillColor, points, newText, fontSize, image, label, fromId, toId, groupId, lineStyle);
         }
 
         public Shape withId(String newId) {
-            return new Shape(newId, type, color, strokeWidth, filled, fillColor, points, text, fontSize, image, label, fromId, toId, groupId);
+            return new Shape(newId, type, color, strokeWidth, filled, fillColor, points, text, fontSize, image, label, fromId, toId, groupId, lineStyle);
         }
 
         public Shape withConnections(String newFromId, String newToId) {
-            return new Shape(id, type, color, strokeWidth, filled, fillColor, points, text, fontSize, image, label, newFromId, newToId, groupId);
+            return new Shape(id, type, color, strokeWidth, filled, fillColor, points, text, fontSize, image, label, newFromId, newToId, groupId, lineStyle);
+        }
+
+        /** Same shape drawn solid, dashed or dotted (solid is stored as nothing, as in older files). */
+        public Shape withLineStyle(LineStyle style) {
+            return new Shape(id, type, color, strokeWidth, filled, fillColor, points, text, fontSize,
+                    image, label, fromId, toId, groupId, style == LineStyle.SOLID ? null : style);
+        }
+
+        /** The line style, solid when none is set. */
+        @JsonIgnore
+        public LineStyle effectiveLineStyle() {
+            return lineStyle != null ? lineStyle : LineStyle.SOLID;
         }
 
         public Shape withGroup(String newGroupId) {
             return new Shape(id, type, color, strokeWidth, filled, fillColor, points, text, fontSize,
-                    image, label, fromId, toId, newGroupId);
+                    image, label, fromId, toId, newGroupId, lineStyle);
         }
 
         @JsonIgnore
