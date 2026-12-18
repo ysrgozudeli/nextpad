@@ -3,7 +3,7 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-18
 
 ### Added
 - **Line styles** in drawings: solid, dashed or dotted lines, arrows, rectangles, ellipses and pen strokes.
@@ -14,6 +14,12 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 - The drawing toolbar is regrouped: tools, then style (line colour, width and style; fill; font size), then
   arrange, undo/redo and export. Controls that don't apply to the selection or the current tool are greyed out.
+
+### Fixed
+- Large files open quickly again: a 100,000-line (3.7 MB) file now opens in about a second, where files of a
+  few MB used to keep NextPad busy for minutes.
+- Less CPU while typing in large files: the cursor position no longer scans the text on every caret move, and
+  the file size and checklist count in the status bar update when you pause typing instead of on every key.
 
 ## [0.7.0] - 2026-12-17
 

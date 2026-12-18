@@ -1215,12 +1215,26 @@ public class NextPadApplication extends Application {
             }
         });
         editor.textProperty().addListener((obs, oldText, newText) -> {
-            if (tabPane.getActiveEditor() == editor && editor.getDocumentModel() != null) {
+            if (tabPane.getActiveEditor() == editor) {
+                sizeAndTasksRefresh.playFromStart(); // after a typing pause, not on every key
+            }
+        });
+    }
+
+    /** File size and task counts scan the whole text, so they refresh 150 ms after typing stops. */
+    private final javafx.animation.PauseTransition sizeAndTasksRefresh = createSizeAndTasksRefresh();
+
+    private javafx.animation.PauseTransition createSizeAndTasksRefresh() {
+        var pause = new javafx.animation.PauseTransition(javafx.util.Duration.millis(150));
+        pause.setOnFinished(e -> {
+            CodeEditor editor = tabPane.getActiveEditor();
+            if (editor != null && editor.getDocumentModel() != null) {
                 statusBar.updateFileSize(editor.getDocumentModel().getSize());
                 int[] tasks = editor.taskCounts();
                 statusBar.updateTasks(tasks[0], tasks[1]);
             }
         });
+        return pause;
     }
 
     private void updateStatusBar() {

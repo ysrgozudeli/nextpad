@@ -5,6 +5,7 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
+import org.fxmisc.richtext.model.StyleSpans;
 import org.fxmisc.richtext.model.StyleSpansBuilder;
 import org.fxmisc.richtext.model.TwoDimensional;
 
@@ -186,15 +187,33 @@ final class TaskList {
         int to = Math.min(dirtyTo, last);
         dirtyFrom = Integer.MAX_VALUE;
         dirtyTo = -1;
+        if (to < from) {
+            return;
+        }
+        // One style change for the whole range: every change makes the editor rebuild its full text for
+        // listeners, so styling line by line costs (lines x document size) and froze large files.
+        StyleSpansBuilder<Collection<String>> all = new StyleSpansBuilder<>();
+        int length = 0;
         for (int line = from; line <= to; line++) {
-            restyle(line);
+            if (line > from) {
+                all.add(Collections.emptyList(), 1); // the line break
+                length++;
+            }
+            StyleSpans<Collection<String>> spans = lineStyle(area.getParagraph(line).getText());
+            if (spans != null) {
+                all.addAll(spans);
+                length += spans.length();
+            }
+        }
+        if (length > 0) {
+            area.setStyleSpans(area.getAbsolutePosition(from, 0), all.create());
         }
     }
 
-    private void restyle(int line) {
-        String text = area.getParagraph(line).getText();
+    /** The styles of one line (checklist + SpecialChars marks), or null for an empty line. */
+    private StyleSpans<Collection<String>> lineStyle(String text) {
         if (text.isEmpty()) {
-            return;
+            return null;
         }
         StyleSpansBuilder<Collection<String>> spans = new StyleSpansBuilder<>();
         Matcher m = TASK.matcher(text);
@@ -210,6 +229,6 @@ final class TaskList {
                 spans.add(done ? List.of("task-done") : Collections.emptyList(), rest);
             }
         }
-        area.setStyleSpans(line, 0, SpecialChars.overlay(text, spans.create(), area.isShowAllCharacters()));
+        return SpecialChars.overlay(text, spans.create(), area.isShowAllCharacters());
     }
 }

@@ -544,22 +544,8 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
      * Gets the current cursor position (1-indexed).
      */
     public CursorPosition getCursorPosition() {
-        int caretPos = getCaretPosition();
-        String textUpToCaret = getText().substring(0, Math.min(caretPos, getText().length()));
-
-        // Count lines (1-indexed)
-        int line = 1;
-        for (char c : textUpToCaret.toCharArray()) {
-            if (c == '\n') {
-                line++;
-            }
-        }
-
-        // Calculate column (1-indexed)
-        int lastNewLine = textUpToCaret.lastIndexOf('\n');
-        int column = lastNewLine == -1 ? caretPos + 1 : caretPos - lastNewLine;
-
-        return new CursorPosition(line, column);
+        // From the paragraph model, not by scanning the text: this runs on every caret move.
+        return new CursorPosition(getCurrentParagraph() + 1, getCaretColumn() + 1);
     }
 
     public record CursorPosition(int line, int column) {
