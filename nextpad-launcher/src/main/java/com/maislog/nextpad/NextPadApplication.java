@@ -125,6 +125,11 @@ public class NextPadApplication extends Application {
             public void activeTabChanged() {
                 refreshActiveTabStatus();
             }
+
+            @Override
+            public void saveSettings() {
+                sessionManager.saveSettings();
+            }
         });
         tabPane.setTabMenuExtras(secureNotes::tabMenuItems);
 
@@ -1016,15 +1021,50 @@ public class NextPadApplication extends Application {
         javafx.scene.control.Hyperlink changePassword = new javafx.scene.control.Hyperlink("Change NextPad password...");
         changePassword.setPadding(javafx.geometry.Insets.EMPTY);
 
+        // Key chain: where this computer's NextPad password (and every earlier one) is kept.
+        boolean customChain = settings.keyChainFolder != null && !settings.keyChainFolder.isBlank();
+        Label chainPlace = new Label(customChain ? secureNotes.chainFile().folder().toString() : "Settings folder (default)");
+        chainPlace.setStyle("-fx-text-fill: #374151;");
+        javafx.scene.control.Hyperlink chainChange = new javafx.scene.control.Hyperlink("Change...");
+        javafx.scene.control.Hyperlink chainDefault = new javafx.scene.control.Hyperlink("Use default");
+        chainChange.setPadding(javafx.geometry.Insets.EMPTY);
+        chainDefault.setPadding(javafx.geometry.Insets.EMPTY);
+        chainDefault.setVisible(customChain);
+        chainDefault.setManaged(customChain);
+        javafx.scene.layout.HBox chainRow = new javafx.scene.layout.HBox(8, new Label("Key chain:"), chainPlace, chainChange, chainDefault);
+        chainRow.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        Label chainNote = new Label("It lets your current password open notes saved under earlier ones. Choose a synced folder "
+                + "to share it between computers.");
+        chainNote.setWrapText(true);
+        chainNote.setStyle("-fx-text-fill: #6b7280; -fx-font-size: 12px;");
+
         javafx.scene.control.Hyperlink folder = new javafx.scene.control.Hyperlink("Open settings folder");
         folder.setOnAction(e -> getHostServices().showDocument(sessionManager.settingsFolder().toUri().toString()));
 
-        VBox content = new VBox(10, autoCloseRow, autoCloseNote, showAll, autoLockRow, autoLockNote, changePassword, folder);
+        VBox content = new VBox(10, autoCloseRow, autoCloseNote, showAll, autoLockRow, autoLockNote, changePassword,
+                chainRow, chainNote, folder);
         content.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
 
         changePassword.setOnAction(e -> {
             changePassword.getScene().getWindow().hide(); // one dialog at a time; Settings can be opened again
             javafx.application.Platform.runLater(secureNotes::changeDevicePassword);
+        });
+        chainChange.setOnAction(e -> {
+            javafx.stage.DirectoryChooser chooser = new javafx.stage.DirectoryChooser();
+            chooser.setTitle("Choose a folder for your key chain");
+            java.nio.file.Path current = secureNotes.chainFile().folder();
+            if (java.nio.file.Files.isDirectory(current)) {
+                chooser.setInitialDirectory(current.toFile());
+            }
+            java.io.File chosen = chooser.showDialog(chainChange.getScene().getWindow());
+            if (chosen != null) {
+                chainChange.getScene().getWindow().hide();
+                javafx.application.Platform.runLater(() -> secureNotes.moveKeyChain(chosen.toPath()));
+            }
+        });
+        chainDefault.setOnAction(e -> {
+            chainDefault.getScene().getWindow().hide();
+            javafx.application.Platform.runLater(() -> secureNotes.moveKeyChain(null));
         });
         String choice = AppDialog.show(primaryStage, AppDialog.Kind.INFO, null, "Settings", null, content,
                 java.util.List.of(new AppDialog.Choice("cancel", "Cancel", AppDialog.ButtonStyle.SECONDARY),

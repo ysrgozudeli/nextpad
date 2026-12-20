@@ -3,6 +3,25 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-12-20
+
+### Changed
+- **Changing your NextPad password no longer strands older notes.** NextPad keeps a key chain (`keychain.json` in
+  its settings folder) holding the keys of your earlier passwords, locked with the current one, so your current
+  password opens notes saved under any earlier password on this computer: notes that weren't open during the
+  change, copies restored from a backup, git or the Recycle Bin. Such a note switches to the current password the
+  next time you save it; just viewing it never rewrites the file. No password is ever stored, not even encrypted.
+- *Settings > Key chain* can move the key chain to another folder, e.g. a synced one shared by several computers.
+  The file is copied and checked before the old one is removed; a missing folder (unplugged drive, sync app not
+  running) is reported and never replaced by a new key chain.
+- Notes are opened through the key chain without re-deriving the password, so unlocking several notes is faster.
+- Notes from NextPad 0.7 to 0.9 keep opening with their password and move to the key chain when they are next saved.
+  The 0.9 password check becomes a key chain the first time you enter your password.
+
+### Fixed
+- After a password change, an open unsaved secure note's backup was still encrypted with the old password until you
+  typed in it again; it is now rewritten right away.
+
 ## [0.9.0] - 2026-12-18
 
 ### Changed

@@ -8,7 +8,8 @@ like KubeDesk and LumaDesk. Repo: https://github.com/ysrgozudeli/nextpad (Apache
 ```
 nextpad-core/      # no UI: Document, TabManager, tools (JwtDecoder, CronExplainer), drawing model
                    # (DrawingData, DrawingOps, Connectors: arrows attached to nodes), update check (Version, UpdateChecker),
-                   # secure notes (security/SecureNote: AES-256-GCM + PBKDF2 .npsecret JSON; PasswordTools). Unit-tested.
+                   # secure notes (security/SecureNote: AES-256-GCM + PBKDF2 .npsecret JSON; KeyChain/KeyChainFile:
+                   # password generations so the current password opens notes of earlier ones; PasswordTools). Unit-tested.
 nextpad-plugins/   # plugin API + loader (early)
 nextpad-ui/        # JavaFX UI
   editor/          # CodeEditor (CodeArea rebuilt on GenericStyledArea), ColumnSelection (Alt+drag, overlay-drawn),

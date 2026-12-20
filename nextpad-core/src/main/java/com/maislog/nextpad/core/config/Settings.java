@@ -30,6 +30,12 @@ public class Settings {
     /** Secure notes lock themselves after this many seconds without typing, clicking or scrolling (0 = never). */
     public int secureNotesLockAfterSeconds = DEFAULT_SECURE_LOCK_SECONDS;
 
+    /**
+     * The folder of the secure notes' key chain ({@code keychain.json}), e.g. a synced folder shared by several
+     * computers; null (the default) keeps it in the settings folder.
+     */
+    public String keyChainFolder = null;
+
     /** {@link #secureNotesLockAfterSeconds}, kept within 0 (never) or 10 seconds .. 24 hours. */
     public int secureLockSeconds() {
         return secureNotesLockAfterSeconds <= 0 ? 0 : Math.max(10, Math.min(24 * 3600, secureNotesLockAfterSeconds));

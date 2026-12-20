@@ -67,8 +67,13 @@ final class SessionManager {
     /** Backup file name of each tab with unsaved content, and the content it holds (by reference). */
     private final Map<Tab, String> backupNames = new HashMap<>();
     private final Map<Tab, String> backedUpContent = new HashMap<>();
-    /** Tabs whose backup holds an encrypted secure note (so protecting a note rewrites its backup at once). */
-    private final java.util.Set<Tab> backedUpEncrypted = new java.util.HashSet<>();
+    /**
+     * How each backup was encrypted: the note's key, {@link #LOCKED} for a locked note (its encrypted content is the
+     * backup), or absent for plain text. A different key (protected, unprotected, or a new NextPad password) rewrites
+     * the backup at once, even if the text is the same.
+     */
+    private final Map<Tab, Object> backedUpKey = new HashMap<>();
+    private static final Object LOCKED = new Object();
     /** Where each editor was scrolled when it was last on screen (hidden editors can't be measured). */
     private final Map<Tab, Double> scrollMemory = new HashMap<>();
     /** Scroll positions to apply when a restored tab is first shown. */
@@ -336,15 +341,16 @@ final class SessionManager {
         if (doc.isModified() || doc.getFilePath() == null) {
             String content = doc.isLocked() ? doc.getLockedContent() : doc.getContent();
             boolean encrypted = doc.isSecure();
+            Object key = !encrypted ? null : doc.isLocked() ? LOCKED : doc.getSecureKey();
             String name = backupNames.get(tab);
-            if (name == null || backedUpContent.get(tab) != content || backedUpEncrypted.contains(tab) != encrypted) {
+            if (name == null || backedUpContent.get(tab) != content || backedUpKey.get(tab) != key) {
                 name = store.writeBackup(name, encrypted ? doc.getFileContent() : content);
                 backupNames.put(tab, name);
                 backedUpContent.put(tab, content);
-                if (encrypted) {
-                    backedUpEncrypted.add(tab);
+                if (key != null) {
+                    backedUpKey.put(tab, key);
                 } else {
-                    backedUpEncrypted.remove(tab);
+                    backedUpKey.remove(tab);
                 }
             }
             state.backup = name;
@@ -352,7 +358,7 @@ final class SessionManager {
         } else {
             backupNames.remove(tab);
             backedUpContent.remove(tab);
-            backedUpEncrypted.remove(tab);
+            backedUpKey.remove(tab);
         }
 
         CodeEditor editor = tabPane.getEditor(tab);
@@ -389,7 +395,7 @@ final class SessionManager {
         }
         backupNames.remove(tab);
         backedUpContent.remove(tab);
-        backedUpEncrypted.remove(tab);
+        backedUpKey.remove(tab);
         scrollMemory.remove(tab);
         pendingScroll.remove(tab);
     }

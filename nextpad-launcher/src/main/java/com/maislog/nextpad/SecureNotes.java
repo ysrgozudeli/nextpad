@@ -1,8 +1,11 @@
 package com.maislog.nextpad;
 
+import com.maislog.nextpad.core.config.AppPaths;
 import com.maislog.nextpad.core.config.Settings;
 import com.maislog.nextpad.core.document.Document;
 import com.maislog.nextpad.core.document.Language;
+import com.maislog.nextpad.core.security.KeyChain;
+import com.maislog.nextpad.core.security.KeyChainFile;
 import com.maislog.nextpad.core.security.PasswordTools;
 import com.maislog.nextpad.core.security.SecureNote;
 import com.maislog.nextpad.ui.dialog.AppDialog;
@@ -74,6 +77,9 @@ final class SecureNotes {
 
         /** Something about the active tab changed (locked, unlocked, protected). */
         void activeTabChanged();
+
+        /** Writes settings.json (e.g. after the key chain moved). */
+        void saveSettings();
     }
 
     private static final Duration CLIPBOARD_CLEAR_AFTER = Duration.seconds(30);
@@ -90,11 +96,16 @@ final class SecureNotes {
     /** Passwords that opened or protected a note this session, most recent first. Forgotten when notes lock. */
     private final List<String> passwords = new ArrayList<>();
     /**
-     * This computer's NextPad password, once typed this session (forgotten when notes lock). On disk there is
-     * only {@link #checkFile}, an encrypted marker that tells whether a typed password is the right one.
+     * This computer's key chain, unlocked with its NextPad password this session (both forgotten when notes lock).
+     * It opens notes saved under this password and every earlier one. On disk there is only {@code keychain.json}.
      */
+    private KeyChain.Unlocked chain;
     private String devicePassword;
-    private final Path checkFile;
+    /** NextPad 0.9's password marker; becomes a key chain the next time the password is used. */
+    private final Path legacyCheckFile;
+    private boolean warnedUnavailable;
+    private boolean warnedUnreadable;
+    private boolean pointedOutConflict;
     private final ExecutorService crypto = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "nextpad-secure-notes");
         thread.setDaemon(true);
@@ -117,7 +128,7 @@ final class SecureNotes {
         this.statusBar = statusBar;
         this.settings = settings;
         this.host = host;
-        this.checkFile = com.maislog.nextpad.core.config.AppPaths.configDir().resolve("password-check.json");
+        this.legacyCheckFile = AppPaths.configDir().resolve("password-check.json");
         tabPane.getSelectionModel().selectedItemProperty().addListener((obs, old, now) -> refreshStatus());
     }
 
@@ -180,13 +191,32 @@ final class SecureNotes {
             return;
         }
         String encrypted = doc.getLockedContent();
+        KeyChain.Unlocked known = chain;
+        KeyChain stored = known == null ? readChain() : null;
         crypto.submit(() -> {
             try {
-                SecureNote.Opened opened = SecureNote.open(encrypted, password.toCharArray());
+                // The key chain first: it also opens notes saved under an earlier NextPad password.
+                KeyChain.Unlocked unlocked = known;
+                if (unlocked == null && stored != null) {
+                    try {
+                        unlocked = stored.unlock(password.toCharArray());
+                    } catch (SecureNote.WrongPasswordException e) {
+                        // not this computer's password: maybe the note's own
+                    }
+                }
+                SecureNote.Opened opened = unlocked != null ? SecureNote.open(encrypted, unlocked) : null;
+                if (opened == null) {
+                    opened = SecureNote.open(encrypted, password.toCharArray());
+                }
+                KeyChain.Unlocked fresh = known == null ? unlocked : null;
+                SecureNote.Opened result = opened;
                 Platform.runLater(() -> {
-                    if (finishUnlock(tab, opened, password)) {
+                    if (fresh != null && chain == null) {
+                        useChain(fresh, password);
+                    }
+                    if (finishUnlock(tab, result, password)) {
                         unlockOthersWith(password);
-                        compareWithDevicePassword(tab, password);
+                        afterUnlock(tab, result, password);
                     }
                 });
             } catch (SecureNote.WrongPasswordException e) {
@@ -200,27 +230,46 @@ final class SecureNotes {
         });
     }
 
-    /** Tries this session's passwords on a locked note in the background; quietly leaves it locked if none fits. */
+    /**
+     * Tries the unlocked key chain and this session's passwords on a locked note in the background; quietly leaves
+     * it locked if none fits.
+     */
     private void tryRememberedPasswords(Tab tab, LockView view) {
         Document doc = tabPane.getDocument(tab);
         List<String> candidates = List.copyOf(passwords);
-        if (doc == null || !doc.isLocked() || candidates.isEmpty()) {
+        KeyChain.Unlocked unlocked = chain;
+        if (doc == null || !doc.isLocked() || (candidates.isEmpty() && unlocked == null)) {
             return;
         }
         String encrypted = doc.getLockedContent();
         view.showBusy();
         crypto.submit(() -> {
-            for (String password : candidates) {
-                try {
-                    SecureNote.Opened opened = SecureNote.open(encrypted, password.toCharArray());
-                    Platform.runLater(() -> finishUnlock(tab, opened, password));
-                    return;
-                } catch (SecureNote.WrongPasswordException e) {
-                    // try the next one
-                } catch (RuntimeException e) {
-                    Platform.runLater(() -> view.showError(e.getMessage()));
+            try {
+                SecureNote.Opened opened = unlocked != null ? SecureNote.open(encrypted, unlocked) : null;
+                if (opened != null) {
+                    Platform.runLater(() -> {
+                        if (finishUnlock(tab, opened, null)) {
+                            afterUnlock(tab, opened, null);
+                        }
+                    });
                     return;
                 }
+                for (String password : candidates) {
+                    try {
+                        SecureNote.Opened withPassword = SecureNote.open(encrypted, password.toCharArray());
+                        Platform.runLater(() -> {
+                            if (finishUnlock(tab, withPassword, password)) {
+                                afterUnlock(tab, withPassword, password);
+                            }
+                        });
+                        return;
+                    } catch (SecureNote.WrongPasswordException e) {
+                        // try the next one
+                    }
+                }
+            } catch (RuntimeException e) {
+                Platform.runLater(() -> view.showError(e.getMessage()));
+                return;
             }
             Platform.runLater(() -> view.showError(""));
         });
@@ -242,13 +291,22 @@ final class SecureNotes {
         for (Tab tab : locked) {
             encrypted.put(tab, tabPane.getDocument(tab).getLockedContent());
         }
+        KeyChain.Unlocked unlocked = chain;
         crypto.submit(() -> {
             int[] count = {0};
             for (Tab tab : locked) {
                 try {
-                    SecureNote.Opened opened = SecureNote.open(encrypted.get(tab), password.toCharArray());
+                    SecureNote.Opened opened = unlocked != null ? SecureNote.open(encrypted.get(tab), unlocked) : null;
+                    if (opened == null) {
+                        opened = SecureNote.open(encrypted.get(tab), password.toCharArray());
+                    }
                     count[0]++;
-                    Platform.runLater(() -> finishUnlock(tab, opened, password));
+                    SecureNote.Opened result = opened;
+                    Platform.runLater(() -> {
+                        if (finishUnlock(tab, result, password)) {
+                            afterUnlock(tab, result, password);
+                        }
+                    });
                 } catch (SecureNote.WrongPasswordException | RuntimeException e) {
                     // stays locked: another password, or damaged
                 }
@@ -288,31 +346,65 @@ final class SecureNotes {
     }
 
     /**
-     * A note opened with a password other than this computer's NextPad password (an older one, or one from
-     * another computer): offers to switch it, so one password opens everything here.
+     * After a note unlocked: if it uses an earlier NextPad password (or this computer's password in the older format),
+     * it moves to the current password in memory and is written that way on its next save, so viewing a note never
+     * changes its file. A note with another password (e.g. from another computer) gets an offer to switch.
+     *
+     * @param password the password that opened it, or null if the key chain did
      */
-    private void compareWithDevicePassword(Tab tab, String password) {
-        if (password.equals(devicePassword)) {
+    private void afterUnlock(Tab tab, SecureNote.Opened opened, String password) {
+        if (chain != null) {
+            settleWithChain(tab, opened, password);
             return;
         }
-        if (devicePassword != null) {
-            offerSwitch(tab);
+        if (password == null) {
             return;
         }
-        String check = readCheck();
-        if (check == null) {
+        KeyChain stored = readChain();
+        String check = stored == null ? readLegacyCheck() : null;
+        if (stored == null && check == null) {
             return; // no NextPad password on this computer yet: it is chosen the first time a note is protected
         }
         crypto.submit(() -> {
-            boolean same = SecureNote.matchesCheck(check, password.toCharArray());
-            Platform.runLater(() -> {
-                if (same) {
-                    devicePassword = password;
-                } else {
-                    offerSwitch(tab);
+            KeyChain.Unlocked unlocked = null;
+            if (stored != null) {
+                try {
+                    unlocked = stored.unlock(password.toCharArray());
+                } catch (SecureNote.WrongPasswordException | RuntimeException e) {
+                    // another password than this computer's
                 }
+            } else if (SecureNote.matchesCheck(check, password.toCharArray())) {
+                unlocked = KeyChain.create(password.toCharArray()); // NextPad 0.9's password check becomes a key chain
+            }
+            KeyChain.Unlocked result = unlocked;
+            Platform.runLater(() -> {
+                if (result == null) {
+                    offerSwitch(tab);
+                    return;
+                }
+                if (chain == null) {
+                    if (stored == null && !saveChain(result.chain(), true)) {
+                        return;
+                    }
+                    useChain(result, password);
+                }
+                settleWithChain(tab, opened, password);
             });
         });
+    }
+
+    private void settleWithChain(Tab tab, SecureNote.Opened opened, String password) {
+        Document doc = tabPane.getDocument(tab);
+        if (doc == null || !doc.isSecure() || doc.isLocked() || doc.getSecureKey() == null
+                || doc.getSecureKey().isCurrentFor(chain)) {
+            return;
+        }
+        boolean earlierPassword = opened.keyId() != null && chain.chain().knows(opened.keyId());
+        if (earlierPassword || (password != null && password.equals(devicePassword))) {
+            doc.setSecureKey(chain.rewrap(doc.getSecureKey())); // written with the current password on the next save
+        } else {
+            offerSwitch(tab);
+        }
     }
 
     private void offerSwitch(Tab tab) {
@@ -324,17 +416,17 @@ final class SecureNotes {
                 "Use my NextPad password", () -> switchToDevicePassword(tab));
     }
 
-    /** Re-encrypts an open note with this computer's NextPad password (and saves it, unless it has unsaved changes). */
+    /** Moves an open note to this computer's NextPad password (and saves it, unless it has unsaved changes). */
     private void switchToDevicePassword(Tab tab) {
         Document doc = tabPane.getDocument(tab);
         if (doc == null || !doc.isSecure() || doc.isLocked()) {
             return;
         }
-        String password = devicePassword(doc, false);
-        if (password == null) {
+        KeyChain.Unlocked unlocked = deviceChain(doc, false);
+        if (unlocked == null || doc.getSecureKey() == null) {
             return;
         }
-        doc.setSecureKey(withWaitCursor(() -> SecureNote.create(password.toCharArray())));
+        doc.setSecureKey(unlocked.rewrap(doc.getSecureKey()));
         boolean saved = doc.getFilePath() != null && !doc.isModified() && host.saveTab(tab);
         host.saveSessionNow();
         Toast.success(stage, saved || doc.getFilePath() == null
@@ -343,27 +435,55 @@ final class SecureNotes {
     }
 
     /**
-     * This computer's NextPad password: known this session, else asked for (and checked), else chosen now.
-     * On a computer without one, a password that already opened a note this session becomes it.
+     * This computer's key chain, unlocked: known this session, else its password is asked for, else (no NextPad
+     * password here yet) one is chosen now. On a computer without one, a password that already opened a note this
+     * session becomes it.
      *
      * @param forNewProtection the note is being protected now (the dialogs mention what happens to its file)
-     * @return the password, or null if the user cancelled
+     * @return the unlocked key chain, or null if the user cancelled or the key chain isn't available
      */
-    private String devicePassword(Document doc, boolean forNewProtection) {
-        if (devicePassword != null) {
-            return devicePassword;
+    private KeyChain.Unlocked deviceChain(Document doc, boolean forNewProtection) {
+        if (chain != null) {
+            return chain;
+        }
+        KeyChainFile file = chainFile();
+        if (!file.folderAvailable() && !isDefaultLocation()) {
+            AppDialog.error(stage, "Your key chain folder isn't available",
+                    "NextPad keeps your key chain in " + file.folder() + ", which can't be found (an unplugged drive, "
+                            + "or a sync app that isn't running?).\n\nConnect it and try again, or choose another "
+                            + "location in Settings.");
+            return null;
+        }
+        KeyChain stored;
+        try {
+            stored = file.read();
+        } catch (Exception e) {
+            AppDialog.error(stage, "Your key chain can't be read", e.getMessage() + "\n\nIt was left as it is ("
+                    + file.path() + "). The previous version is kept next to it as keychain.json.bak.");
+            return null;
         }
         String fileNote = forNewProtection && doc.getFilePath() != null
                 ? "The file is saved encrypted right away. Other apps won't be able to read it any more." : null;
-        String check = readCheck();
+        String check = stored == null ? readLegacyCheck() : null;
+        KeyChain.Unlocked[] result = {null};
         String password;
-        if (check != null) {
+        if (stored != null || check != null) {
             password = PasswordPrompts.askPassword(stage, "Enter your NextPad password",
                     "Secure notes on this computer share one password."
                             + (forNewProtection ? " Enter it to protect “" + doc.getFileName() + "”." : "")
                             + (fileNote != null ? "\n\n" + fileNote : ""),
                     forNewProtection ? "Protect" : "OK",
-                    typed -> withWaitCursor(() -> SecureNote.matchesCheck(check, typed.toCharArray())));
+                    typed -> withWaitCursor(() -> {
+                        if (stored == null) {
+                            return SecureNote.matchesCheck(check, typed.toCharArray());
+                        }
+                        try {
+                            result[0] = stored.unlock(typed.toCharArray());
+                            return true;
+                        } catch (SecureNote.WrongPasswordException e) {
+                            return false;
+                        }
+                    }));
         } else if (!passwords.isEmpty()) {
             password = passwords.get(0); // the password that opened a note here becomes this computer's password
             Toast.info(stage, "The password you unlocked with is now your NextPad password on this computer");
@@ -375,36 +495,69 @@ final class SecureNotes {
         if (password == null) {
             return null;
         }
-        if (check == null && !writeCheck(password)) {
-            return null;
+        if (stored == null) {
+            // A new key chain: for a new password, or NextPad 0.9's password check moving to a key chain.
+            result[0] = withWaitCursor(() -> KeyChain.create(password.toCharArray()));
+            if (!saveChain(result[0].chain(), true)) {
+                return null;
+            }
         }
-        devicePassword = password;
-        remember(password);
-        return password;
+        useChain(result[0], password);
+        return chain;
     }
 
-    /** Settings > Change NextPad password: a new password for this computer, and for every note open now. */
+    /** Settings > Change NextPad password: a new password; every earlier one stays in the key chain. */
     void changeDevicePassword() {
-        String check = readCheck();
-        if (check == null) {
+        KeyChainFile file = chainFile();
+        if (!file.folderAvailable() && !isDefaultLocation()) {
+            AppDialog.error(stage, "Your key chain folder isn't available",
+                    "NextPad keeps your key chain in " + file.folder() + ", which can't be found. Connect it and try again.");
+            return;
+        }
+        KeyChain stored;
+        try {
+            stored = file.read();
+        } catch (Exception e) {
+            AppDialog.error(stage, "Your key chain can't be read", e.getMessage());
+            return;
+        }
+        String check = stored == null ? readLegacyCheck() : null;
+        if (stored == null && check == null) {
             AppDialog.info(stage, "No NextPad password yet",
                     "You choose it the first time you protect a note (File > Protect with Password).");
             return;
         }
+        KeyChain.Unlocked[] current = {null};
         String old = PasswordPrompts.askPassword(stage, "Change your NextPad password", "Enter your current password first.",
-                "Next", typed -> withWaitCursor(() -> SecureNote.matchesCheck(check, typed.toCharArray())));
+                "Next", typed -> withWaitCursor(() -> {
+                    if (stored == null) {
+                        return SecureNote.matchesCheck(check, typed.toCharArray());
+                    }
+                    try {
+                        current[0] = stored.unlock(typed.toCharArray());
+                        return true;
+                    } catch (SecureNote.WrongPasswordException e) {
+                        return false;
+                    }
+                }));
         if (old == null) {
             return;
         }
         String now = PasswordPrompts.choosePassword(stage, "Choose a new NextPad password",
-                "Notes open in NextPad switch to it now. Other notes keep the old password until you next open them; "
-                        + "NextPad then offers to switch them.", null);
-        if (now == null || !writeCheck(now)) {
+                "Your notes keep working: NextPad keeps your earlier passwords' keys in its key chain, so the new "
+                        + "password opens every note. Each note switches to it the next time it is saved.", null);
+        if (now == null) {
             return;
         }
-        devicePassword = now;
-        remember(old); // still opens notes that have the old password, for this session
-        remember(now);
+        KeyChain.Unlocked next = withWaitCursor(() -> {
+            KeyChain.Unlocked from = current[0] != null ? current[0] : KeyChain.create(old.toCharArray());
+            return from.changePassword(now.toCharArray());
+        });
+        if (!saveChain(next.chain(), stored == null)) {
+            return;
+        }
+        useChain(next, now);
+        remember(old); // notes from before key chains still open with it, for this session
 
         int switched = 0;
         Cursor cursor = stage.getScene().getCursor();
@@ -415,16 +568,18 @@ final class SecureNotes {
                 if (doc == null || !doc.isSecure()) {
                     continue;
                 }
-                SecureNote.Key key = SecureNote.create(now.toCharArray());
                 if (doc.isLocked()) {
                     try {
-                        SecureNote.Opened opened = SecureNote.open(doc.getLockedContent(), old.toCharArray());
-                        doc.lock(key.seal(opened.text()));
+                        SecureNote.Opened opened = SecureNote.open(doc.getLockedContent(), next);
+                        if (opened == null) {
+                            opened = SecureNote.open(doc.getLockedContent(), old.toCharArray());
+                        }
+                        doc.lock(next.rewrap(opened.key()).seal(opened.text()));
                     } catch (SecureNote.WrongPasswordException | RuntimeException e) {
                         continue; // a note with yet another password: left as it is
                     }
-                } else {
-                    doc.setSecureKey(key);
+                } else if (doc.getSecureKey() != null) {
+                    doc.setSecureKey(next.rewrap(doc.getSecureKey()));
                 }
                 if (doc.getFilePath() != null && !doc.isModified()) {
                     host.saveTab(tab);
@@ -434,29 +589,147 @@ final class SecureNotes {
         } finally {
             stage.getScene().setCursor(cursor);
         }
-        host.saveSessionNow();
+        host.saveSessionNow(); // backups of unsaved notes are rewritten with the new password too
         Toast.success(stage, switched == 0 ? "Your NextPad password is changed"
                 : "Password changed. " + (switched == 1 ? "1 open note uses" : switched + " open notes use") + " it now");
     }
 
-    private String readCheck() {
+    /** The unlocked key chain and its password are this session's (forgotten when notes lock). */
+    private void useChain(KeyChain.Unlocked unlocked, String password) {
+        chain = unlocked;
+        devicePassword = password;
+        remember(password);
+    }
+
+    // ------------------------------------------------------------------ the key chain file
+
+    private boolean isDefaultLocation() {
+        String folder = settings.get().keyChainFolder;
+        return folder == null || folder.isBlank();
+    }
+
+    /** Where the key chain is: the settings folder, or the folder chosen in Settings. */
+    KeyChainFile chainFile() {
+        return new KeyChainFile(isDefaultLocation() ? AppPaths.configDir() : Path.of(settings.get().keyChainFolder));
+    }
+
+    /**
+     * The key chain, or null (none yet, or it can't be read: then NextPad says so once and falls back to asking for
+     * passwords; it never replaces or recreates the file).
+     */
+    private KeyChain readChain() {
+        KeyChainFile file = chainFile();
+        if (!file.folderAvailable()) {
+            if (!isDefaultLocation() && !warnedUnavailable) {
+                warnedUnavailable = true;
+                Toast.info(stage, "Your key chain folder isn't available: " + file.folder());
+            }
+            return null;
+        }
         try {
-            return Files.isRegularFile(checkFile) ? Files.readString(checkFile) : null;
+            KeyChain stored = file.read();
+            List<Path> copies = file.conflictCopies();
+            if (stored != null && !copies.isEmpty() && !pointedOutConflict) {
+                pointedOutConflict = true;
+                Toast.info(stage, "A sync app left a copy of your key chain: " + copies.get(0).getFileName()
+                        + ". NextPad uses keychain.json.");
+            }
+            return stored;
+        } catch (Exception e) {
+            if (!warnedUnreadable) {
+                warnedUnreadable = true;
+                AppDialog.warning(stage, "Your key chain can't be read", e.getMessage() + "\n\nNotes will ask for their "
+                        + "password instead. The file was left as it is: " + file.path());
+            }
+            return null;
+        }
+    }
+
+    /**
+     * Writes the key chain. {@code fromLegacy}: it replaces NextPad 0.9's password check, which is removed once the
+     * key chain is safely written.
+     */
+    private boolean saveChain(KeyChain keyChain, boolean fromLegacy) {
+        KeyChainFile file = chainFile();
+        try {
+            if (isDefaultLocation()) {
+                Files.createDirectories(file.folder()); // the settings folder; a chosen folder is never created
+            }
+            file.write(keyChain);
+            if (fromLegacy) {
+                Files.deleteIfExists(legacyCheckFile);
+            }
+            return true;
+        } catch (Exception e) {
+            AppDialog.error(stage, "Couldn't save your key chain", e.getMessage());
+            return false;
+        }
+    }
+
+    /** NextPad 0.9's encrypted password marker, or null. Replaced by the key chain the next time the password is used. */
+    private String readLegacyCheck() {
+        try {
+            return Files.isRegularFile(legacyCheckFile) ? Files.readString(legacyCheckFile) : null;
         } catch (Exception e) {
             return null;
         }
     }
 
-    private boolean writeCheck(String password) {
-        try {
-            String check = withWaitCursor(() -> SecureNote.passwordCheck(password.toCharArray()));
-            Files.createDirectories(checkFile.getParent());
-            Files.writeString(checkFile, check);
-            return true;
-        } catch (Exception e) {
-            AppDialog.error(stage, "Couldn't save your NextPad password", e.getMessage());
-            return false;
+    /**
+     * Settings > Key chain location: moves the key chain to another folder (null: back to the settings folder). It is
+     * copied, checked and only then removed from the old place. If the new place already has one, the user chooses.
+     */
+    void moveKeyChain(Path folder) {
+        KeyChainFile from = chainFile();
+        Path target = folder == null ? AppPaths.configDir() : folder.toAbsolutePath().normalize();
+        if (target.equals(from.folder())) {
+            return;
         }
+        try {
+            if (folder == null) {
+                Files.createDirectories(target);
+            }
+        } catch (Exception e) {
+            AppDialog.error(stage, "Couldn't move your key chain", e.getMessage());
+            return;
+        }
+        KeyChainFile to = new KeyChainFile(target);
+        boolean useTheirs = false;
+        boolean replace = false;
+        if (to.exists() && from.exists()) {
+            String choice = AppDialog.show(stage, AppDialog.Kind.WARNING, null, "There is already a key chain there",
+                    to.path() + " already exists, e.g. from another computer.\n\n"
+                            + "Use it: NextPad switches to that key chain and its password. Yours stays where it is.\n"
+                            + "Replace it: yours is moved there, and that one is kept as keychain.json.bak.",
+                    List.of(new AppDialog.Choice("cancel", "Cancel", AppDialog.ButtonStyle.SECONDARY),
+                            new AppDialog.Choice("replace", "Replace It", AppDialog.ButtonStyle.DANGER),
+                            new AppDialog.Choice("use", "Use It", AppDialog.ButtonStyle.PRIMARY)),
+                    "use", "cancel");
+            if ("cancel".equals(choice)) {
+                return;
+            }
+            useTheirs = "use".equals(choice);
+            replace = "replace".equals(choice);
+        }
+        if (from.exists() && !useTheirs) {
+            try {
+                from.moveTo(target, replace);
+            } catch (Exception e) {
+                AppDialog.error(stage, "Couldn't move your key chain", e.getMessage() + "\n\nIt stays in " + from.folder() + ".");
+                return;
+            }
+        }
+        settings.get().keyChainFolder = folder == null ? null : target.toString();
+        host.saveSettings();
+        warnedUnavailable = false;
+        warnedUnreadable = false;
+        pointedOutConflict = false;
+        if (useTheirs) {
+            chain = null; // that key chain has its own password, asked for when it is next needed
+            devicePassword = null;
+        }
+        Toast.success(stage, useTheirs ? "NextPad now uses the key chain in " + target
+                : from.exists() || to.exists() ? "Your key chain is now in " + target : "Your key chain will be kept in " + target);
     }
 
     private <T> T withWaitCursor(Supplier<T> work) {
@@ -470,6 +743,9 @@ final class SecureNotes {
     }
 
     private void remember(String password) {
+        if (password == null) {
+            return;
+        }
         passwords.remove(password);
         passwords.add(0, password);
     }
@@ -507,6 +783,7 @@ final class SecureNotes {
             }
         }
         passwords.clear();
+        chain = null;
         devicePassword = null;
         clearClipboardIfOurs();
         if (fromUser) {
@@ -568,16 +845,13 @@ final class SecureNotes {
             return true;
         }
         tabPane.getSelectionModel().select(tab);
-        boolean reused = devicePassword != null;
-        String password = devicePassword(doc, true);
-        if (password == null) {
+        boolean reused = chain != null;
+        KeyChain.Unlocked unlocked = deviceChain(doc, true);
+        if (unlocked == null) {
             return false;
         }
-        // about half a second, on purpose
-        SecureNote.Key key = withWaitCursor(() -> SecureNote.create(password.toCharArray()));
         tabPane.setPreview(tab, null); // previews never see a secure note's text
-        doc.setSecureKey(key);
-        remember(password);
+        doc.setSecureKey(unlocked.newNoteKey());
         tabPane.refreshAllTabTitles();
 
         boolean saved = doc.getFilePath() == null || host.saveTab(tab);

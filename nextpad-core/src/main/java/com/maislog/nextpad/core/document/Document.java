@@ -143,6 +143,11 @@ public class Document {
         return lockedContent != null;
     }
 
+    /** The key of an open secure note, or null (locked or not secure). */
+    public SecureNote.Key getSecureKey() {
+        return secureKey;
+    }
+
     /** Makes this an open secure note with the given key (null: an ordinary document again). */
     public void setSecureKey(SecureNote.Key key) {
         this.secureKey = key;

@@ -27,6 +27,10 @@ import java.util.Locale;
  * from the password with PBKDF2-HMAC-SHA256, in a list of key slots, so other ways in (e.g. a recovery key)
  * can be added later without re-encrypting the text. Everything needed to decrypt is in the file: the file
  * and the password are enough on any machine.
+ * <p>
+ * A password slot may name the password generation it belongs to ({@code keyId}, see {@link KeyChain}): its salt is
+ * then that generation's salt, so the key chain can open it with the current password after a password change.
+ * Older NextPads ignore {@code keyId} and still open such a note with its password.
  * <pre>
  * {
  *   "format": "nextpad-secure-note",
@@ -47,7 +51,7 @@ public final class SecureNote {
     /** OWASP's recommendation for PBKDF2-HMAC-SHA256: about half a second per guess. */
     static final int DEFAULT_ITERATIONS = 600_000;
     /** A file asking for more is refused, so a crafted note can't hang the app. */
-    private static final int MAX_ITERATIONS = 10_000_000;
+    static final int MAX_ITERATIONS = 10_000_000;
     private static final int GCM_TAG_BITS = 128;
     private static final byte[] DATA_AAD = (FORMAT + "/1/data").getBytes(StandardCharsets.US_ASCII);
     private static final byte[] KEY_AAD = (FORMAT + "/1/key").getBytes(StandardCharsets.US_ASCII);
@@ -65,8 +69,11 @@ public final class SecureNote {
         }
     }
 
-    /** A note that was opened: its key (to save it again) and its text. */
-    public record Opened(Key key, String text) {
+    /**
+     * A note that was opened: its key (to save it again), its text, and the password generation ({@code keyId})
+     * of the slot that opened it (null for notes from before key chains).
+     */
+    public record Opened(Key key, String text, String keyId) {
     }
 
     /** Whether some text is an encrypted note (judged by its content, whatever the file is called). */
@@ -106,6 +113,59 @@ public final class SecureNote {
      * @throws IllegalArgumentException if this isn't a note, it was made by a newer NextPad, or it is damaged
      */
     public static Opened open(String fileText, char[] password) throws WrongPasswordException {
+        Parsed note = parse(fileText);
+        for (Slot slot : note.slots) {
+            if (!"password".equals(slot.type)) {
+                continue;
+            }
+            Opened opened = tryOpen(note, slot, deriveKey(password, slot.salt, slot.iterations));
+            if (opened != null) {
+                return opened;
+            }
+        }
+        throw new WrongPasswordException();
+    }
+
+    /**
+     * Opens a note through an unlocked key chain: fast, no key derivation. Works for notes of the chain's current
+     * generation and of every earlier one it holds.
+     *
+     * @return the opened note, or null if none of its slots belongs to a generation the chain knows
+     * @throws IllegalArgumentException if this isn't a note, it was made by a newer NextPad, or it is damaged
+     */
+    public static Opened open(String fileText, KeyChain.Unlocked chain) {
+        Parsed note = parse(fileText);
+        for (Slot slot : note.slots) {
+            if (!"password".equals(slot.type) || slot.keyId == null) {
+                continue;
+            }
+            SecretKey wrappingKey = chain.wrappingKey(slot.keyId);
+            if (wrappingKey == null) {
+                continue;
+            }
+            Opened opened = tryOpen(note, slot, wrappingKey);
+            if (opened != null) {
+                return opened;
+            }
+        }
+        return null;
+    }
+
+    /** The password generations ({@code keyId}) a note's slots name, without opening it. Empty for older notes. */
+    public static List<String> keyIds(String fileText) {
+        List<String> ids = new ArrayList<>();
+        for (Slot slot : parse(fileText).slots) {
+            if (slot.keyId != null) {
+                ids.add(slot.keyId);
+            }
+        }
+        return ids;
+    }
+
+    private record Parsed(List<Slot> slots, byte[] iv, byte[] data) {
+    }
+
+    private static Parsed parse(String fileText) {
         JsonNode root;
         try {
             root = JSON.readTree(fileText);
@@ -122,29 +182,35 @@ public final class SecureNote {
         for (JsonNode node : root.path("keys")) {
             slots.add(Slot.fromJson(node));
         }
-        byte[] iv = decode(root, "iv");
-        byte[] data = decode(root, "data");
+        return new Parsed(slots, decode(root, "iv"), decode(root, "data"));
+    }
 
-        for (Slot slot : slots) {
-            if (!"password".equals(slot.type)) {
-                continue;
-            }
-            SecretKey wrappingKey = deriveKey(password, slot.salt, slot.iterations);
-            byte[] dataKey;
-            try {
-                dataKey = decrypt(wrappingKey, slot.iv, slot.wrappedKey, KEY_AAD);
-            } catch (AEADBadTagException e) {
-                continue; // not this slot's password
-            }
-            Key key = new Key(new SecretKeySpec(dataKey, "AES"), slots);
-            Arrays.fill(dataKey, (byte) 0);
-            try {
-                return new Opened(key, new String(decrypt(key.dataKey, iv, data, DATA_AAD), StandardCharsets.UTF_8));
-            } catch (AEADBadTagException e) {
-                throw new IllegalArgumentException("This note is damaged: its content was changed or cut short.");
-            }
+    /** Opens the note with one slot's wrapping key; null if the key doesn't fit that slot. */
+    private static Opened tryOpen(Parsed note, Slot slot, SecretKey wrappingKey) {
+        byte[] dataKey;
+        try {
+            dataKey = decrypt(wrappingKey, slot.iv, slot.wrappedKey, KEY_AAD);
+        } catch (AEADBadTagException e) {
+            return null; // not this slot's password
         }
-        throw new WrongPasswordException();
+        Key key = new Key(new SecretKeySpec(dataKey, "AES"), note.slots);
+        Arrays.fill(dataKey, (byte) 0);
+        try {
+            String text = new String(decrypt(key.dataKey, note.iv, note.data, DATA_AAD), StandardCharsets.UTF_8);
+            return new Opened(key, text, slot.keyId);
+        } catch (AEADBadTagException e) {
+            throw new IllegalArgumentException("This note is damaged: its content was changed or cut short.");
+        }
+    }
+
+    /** A new key for a note of the key chain's current generation. Fast: no key derivation. */
+    static Key createFor(KeyChain.Unlocked chain) {
+        byte[] dataKey = random(32);
+        try {
+            return new Key(new SecretKeySpec(dataKey, "AES"), List.of(generationSlot(chain, dataKey)));
+        } finally {
+            Arrays.fill(dataKey, (byte) 0);
+        }
     }
 
     private static final String CHECK_TEXT = "nextpad-password-check";
@@ -180,6 +246,27 @@ public final class SecureNote {
             this.slots = List.copyOf(slots);
         }
 
+        /** Whether the note opens with the key chain's current generation (else it uses an older or other password). */
+        public boolean isCurrentFor(KeyChain.Unlocked chain) {
+            return slots.stream().anyMatch(slot -> "password".equals(slot.type) && chain.keyId().equals(slot.keyId));
+        }
+
+        /**
+         * The same note key, its password slot now for the key chain's current generation. Slots of other kinds
+         * (e.g. a recovery key from a newer NextPad) are kept. Fast: no key derivation.
+         */
+        Key rewrapped(KeyChain.Unlocked chain) {
+            byte[] raw = dataKey.getEncoded();
+            try {
+                List<Slot> next = new ArrayList<>();
+                next.add(generationSlot(chain, raw));
+                slots.stream().filter(slot -> !"password".equals(slot.type)).forEach(next::add);
+                return new Key(dataKey, next);
+            } finally {
+                Arrays.fill(raw, (byte) 0);
+            }
+        }
+
         /** The note's file content for this text. Fast: the password is not needed again. */
         public String seal(String text) {
             byte[] iv = random(12);
@@ -209,11 +296,18 @@ public final class SecureNote {
         }
     }
 
-    /** One way to unwrap the data key. */
-    private record Slot(String type, int iterations, byte[] salt, byte[] iv, byte[] wrappedKey) {
+    /**
+     * One way to unwrap the data key. A slot of a kind this version doesn't know keeps its JSON ({@code raw}) and is
+     * written back unchanged.
+     */
+    private record Slot(String type, String keyId, int iterations, byte[] salt, byte[] iv, byte[] wrappedKey, String raw) {
 
         String toJson() {
-            return "{ \"type\": \"" + type + "\", \"kdf\": \"PBKDF2-HMAC-SHA256\", \"iterations\": " + iterations
+            if (raw != null) {
+                return raw;
+            }
+            return "{ \"type\": \"" + type + "\", " + (keyId != null ? "\"keyId\": \"" + keyId + "\", " : "")
+                    + "\"kdf\": \"PBKDF2-HMAC-SHA256\", \"iterations\": " + iterations
                     + ", \"salt\": \"" + encode(salt) + "\", \"iv\": \"" + encode(iv)
                     + "\", \"key\": \"" + encode(wrappedKey) + "\" }";
         }
@@ -221,7 +315,7 @@ public final class SecureNote {
         static Slot fromJson(JsonNode node) {
             String type = node.path("type").asText();
             if (!"password".equals(type)) {
-                return new Slot(type, 0, new byte[0], new byte[0], new byte[0]); // kept as is, for newer versions
+                return new Slot(type, null, 0, new byte[0], new byte[0], new byte[0], node.toString()); // for newer versions
             }
             if (!"PBKDF2-HMAC-SHA256".equals(node.path("kdf").asText())) {
                 throw new IllegalArgumentException("This note uses a key method this NextPad doesn't know. Update NextPad to open it.");
@@ -230,25 +324,28 @@ public final class SecureNote {
             if (iterations < 1 || iterations > MAX_ITERATIONS) {
                 throw new IllegalArgumentException("This note is damaged: its key settings are invalid.");
             }
-            return new Slot(type, iterations, decode(node, "salt"), decode(node, "iv"), decode(node, "key"));
+            String keyId = node.path("keyId").asText(null);
+            if (keyId != null && !KeyChain.isValidKeyId(keyId)) {
+                keyId = null; // not one of ours: the slot still opens with the password
+            }
+            return new Slot(type, keyId, iterations, decode(node, "salt"), decode(node, "iv"), decode(node, "key"), null);
         }
     }
 
     private static Slot passwordSlot(char[] password, byte[] dataKey, int iterations) {
         byte[] salt = random(16);
         byte[] iv = random(12);
-        SecretKey wrappingKey = deriveKey(password, salt, iterations);
-        try {
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, wrappingKey, new GCMParameterSpec(GCM_TAG_BITS, iv));
-            cipher.updateAAD(KEY_AAD);
-            return new Slot("password", iterations, salt, iv, cipher.doFinal(dataKey));
-        } catch (GeneralSecurityException e) {
-            throw new IllegalStateException("AES-GCM is not available", e);
-        }
+        return new Slot("password", null, iterations, salt, iv, encrypt(deriveKey(password, salt, iterations), iv, dataKey, KEY_AAD), null);
     }
 
-    private static SecretKey deriveKey(char[] password, byte[] salt, int iterations) {
+    /** A password slot of the key chain's current generation: its salt, so the password alone still opens it anywhere. */
+    private static Slot generationSlot(KeyChain.Unlocked chain, byte[] dataKey) {
+        byte[] iv = random(12);
+        return new Slot("password", chain.keyId(), chain.iterations(), chain.salt(), iv,
+                encrypt(chain.currentWrappingKey(), iv, dataKey, KEY_AAD), null);
+    }
+
+    static SecretKey deriveKey(char[] password, byte[] salt, int iterations) {
         PBEKeySpec spec = new PBEKeySpec(password, salt, iterations, 256);
         try {
             byte[] bytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
@@ -262,7 +359,18 @@ public final class SecureNote {
         }
     }
 
-    private static byte[] decrypt(SecretKey key, byte[] iv, byte[] data, byte[] aad) throws AEADBadTagException {
+    static byte[] encrypt(SecretKey key, byte[] iv, byte[] data, byte[] aad) {
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(GCM_TAG_BITS, iv));
+            cipher.updateAAD(aad);
+            return cipher.doFinal(data);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("AES-GCM is not available", e);
+        }
+    }
+
+    static byte[] decrypt(SecretKey key, byte[] iv, byte[] data, byte[] aad) throws AEADBadTagException {
         try {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(GCM_TAG_BITS, iv));
@@ -275,17 +383,17 @@ public final class SecureNote {
         }
     }
 
-    private static byte[] random(int length) {
+    static byte[] random(int length) {
         byte[] bytes = new byte[length];
         RANDOM.nextBytes(bytes);
         return bytes;
     }
 
-    private static String encode(byte[] bytes) {
+    static String encode(byte[] bytes) {
         return Base64.getEncoder().encodeToString(bytes);
     }
 
-    private static byte[] decode(JsonNode node, String field) {
+    static byte[] decode(JsonNode node, String field) {
         try {
             byte[] bytes = Base64.getDecoder().decode(node.path(field).asText(""));
             if (bytes.length == 0) {
