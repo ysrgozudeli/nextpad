@@ -1,6 +1,6 @@
 # Plan: password changes that reach every secure note
 
-Status: phases 1 and 2 built (2026-12-20); phases 3 and 4 planned. Written 2026-12-19, after v0.9.0.
+Status: phases 1 and 2 released in v0.10.0; phase 3 (recovery key) built 2026-12-20; phase 4 planned. Written 2026-12-19, after v0.9.0.
 
 ## Problem
 
@@ -142,9 +142,14 @@ e.g. a synced one (Dropbox, OneDrive) so several computers share one key chain. 
    - wrong password; tampered key chain or entry; unknown `keyId`;
    - 0.9 notes still open;
    - new notes keep every field older versions need (check the JSON).
-3. **Recovery key:** a long random key shown once when the first password is chosen (to print or store
-   safely). It becomes a second slot in every note (`"type": "recovery"`, added on the next save). It opens any
-   note whatever the password, including on another computer. Covers a forgotten current password.
+3. **Recovery key (built):** 25 Crockford base32 characters (about 125 bits), shown once with Copy/Save; NextPad
+   suggests it after the first protection. Its wrapping key `R = PBKDF2(key, salt, 100 000)` gives every note a
+   second slot (`"type": "recovery"`, `keyId` = the recovery key's id; added on the next save, at once for open
+   notes). The key chain stores `R` wrapped with `W` (so new notes get the slot) and `W` wrapped with `R`, so the
+   recovery key unlocks the chain and a forgotten password can be reset with every generation kept. A new or removed
+   key is listed in `retiredRecovery`; notes drop its slot on the next save, but keep recovery slots of other
+   computers' keys. A recovery slot damaged by NextPad 0.7 to 0.9 (which rewrote unknown slots) is ignored and
+   replaced.
 4. **Optional "re-lock" tool**, for a leaked password: pick a folder; every note in it is rewritten to the
    current generation, and optionally the old generations are dropped from the key chain. Files are written
    atomically; files that changed since they were read are skipped and listed.

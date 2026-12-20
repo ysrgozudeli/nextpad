@@ -106,6 +106,8 @@ final class SecureNotes {
     private boolean warnedUnavailable;
     private boolean warnedUnreadable;
     private boolean pointedOutConflict;
+    /** The "create a recovery key" tip comes once per session. */
+    private boolean suggestedRecovery;
     private final ExecutorService crypto = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "nextpad-secure-notes");
         thread.setDaemon(true);
@@ -183,6 +185,7 @@ final class SecureNotes {
 
     private void wireLockView(Tab tab, LockView view) {
         view.setOnUnlock(password -> unlockWith(tab, view, password));
+        view.setOnRecovery(() -> unlockWithRecovery(tab));
     }
 
     private void unlockWith(Tab tab, LockView view, String password) {
@@ -298,6 +301,9 @@ final class SecureNotes {
                 try {
                     SecureNote.Opened opened = unlocked != null ? SecureNote.open(encrypted.get(tab), unlocked) : null;
                     if (opened == null) {
+                        if (password == null) {
+                            continue;
+                        }
                         opened = SecureNote.open(encrypted.get(tab), password.toCharArray());
                     }
                     count[0]++;
@@ -543,9 +549,11 @@ final class SecureNotes {
         if (old == null) {
             return;
         }
+        boolean hasRecovery = stored != null && stored.hasRecovery();
         String now = PasswordPrompts.choosePassword(stage, "Choose a new NextPad password",
                 "Your notes keep working: NextPad keeps your earlier passwords' keys in its key chain, so the new "
-                        + "password opens every note. Each note switches to it the next time it is saved.", null);
+                        + "password opens every note. Each note switches to it the next time it is saved.", null,
+                hasRecovery ? "If you forget it, your recovery key opens your notes and lets you choose a new one." : null);
         if (now == null) {
             return;
         }
@@ -559,6 +567,18 @@ final class SecureNotes {
         useChain(next, now);
         remember(old); // notes from before key chains still open with it, for this session
 
+        int switched = moveOpenNotesTo(next, old);
+        host.saveSessionNow(); // backups of unsaved notes are rewritten with the new password too
+        Toast.success(stage, switched == 0 ? "Your NextPad password is changed"
+                : "Password changed. " + (switched == 1 ? "1 open note uses" : switched + " open notes use") + " it now");
+    }
+
+    /**
+     * Moves every open note to the key chain as it is now (new password, new or removed recovery key): open notes get
+     * the new key slots, locked ones are opened (through the chain, or with {@code oldPassword}) and sealed again.
+     * Notes without unsaved changes are saved right away. Returns how many notes moved.
+     */
+    private int moveOpenNotesTo(KeyChain.Unlocked next, String oldPassword) {
         int switched = 0;
         Cursor cursor = stage.getScene().getCursor();
         stage.getScene().setCursor(Cursor.WAIT);
@@ -571,8 +591,11 @@ final class SecureNotes {
                 if (doc.isLocked()) {
                     try {
                         SecureNote.Opened opened = SecureNote.open(doc.getLockedContent(), next);
+                        if (opened == null && oldPassword != null) {
+                            opened = SecureNote.open(doc.getLockedContent(), oldPassword.toCharArray());
+                        }
                         if (opened == null) {
-                            opened = SecureNote.open(doc.getLockedContent(), old.toCharArray());
+                            continue; // a note with another password: left as it is
                         }
                         doc.lock(next.rewrap(opened.key()).seal(opened.text()));
                     } catch (SecureNote.WrongPasswordException | RuntimeException e) {
@@ -589,9 +612,203 @@ final class SecureNotes {
         } finally {
             stage.getScene().setCursor(cursor);
         }
-        host.saveSessionNow(); // backups of unsaved notes are rewritten with the new password too
-        Toast.success(stage, switched == 0 ? "Your NextPad password is changed"
-                : "Password changed. " + (switched == 1 ? "1 open note uses" : switched + " open notes use") + " it now");
+        return switched;
+    }
+
+    // ------------------------------------------------------------------ recovery key
+
+    /** Whether the key chain has a recovery key: null if there's no NextPad password here yet, else its date or "". */
+    String recoveryStatus() {
+        try {
+            KeyChain stored = chain != null ? chain.chain() : chainFile().read();
+            if (stored == null) {
+                return null;
+            }
+            return stored.hasRecovery() ? (stored.recoveryCreated() != null ? stored.recoveryCreated() : "?") : "";
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Settings > Recovery key > Create: a new key, shown once; open notes get it now, the others on their next save. */
+    void createRecoveryKey() {
+        KeyChain.Unlocked unlocked = deviceChain(null, false);
+        if (unlocked == null) {
+            return;
+        }
+        if (unlocked.chain().hasRecovery()) {
+            String choice = AppDialog.show(stage, AppDialog.Kind.WARNING, null, "Create a new recovery key?",
+                    "Your current recovery key stops opening a note once the note is saved again. Copies saved "
+                            + "before that keep opening with it, so keep the old key until you no longer need them.",
+                    List.of(new AppDialog.Choice("cancel", "Cancel", AppDialog.ButtonStyle.SECONDARY),
+                            new AppDialog.Choice("create", "Create New Key", AppDialog.ButtonStyle.PRIMARY)),
+                    "create", "cancel");
+            if (!"create".equals(choice)) {
+                return;
+            }
+        }
+        KeyChain.NewRecoveryKey created = withWaitCursor(unlocked::createRecoveryKey);
+        if (!saveChain(created.chain().chain(), false)) {
+            return;
+        }
+        useChain(created.chain(), devicePassword);
+        boolean stored = PasswordPrompts.showNewRecoveryKey(stage, created.text(),
+                () -> copySecret(created.text()), () -> saveRecoveryKeyToFile(created.text()));
+        moveOpenNotesTo(chain, null);
+        host.saveSessionNow();
+        Toast.success(stage, stored ? "Recovery key created. Open notes have it now; others get it when next saved"
+                : "Recovery key created. If you didn't store it, create a new one in Settings");
+    }
+
+    /** Settings > Recovery key > Remove: notes lose the recovery slot when they are next saved. */
+    void removeRecoveryKey() {
+        String choice = AppDialog.show(stage, AppDialog.Kind.WARNING, null, "Remove your recovery key?",
+                "Without it, a forgotten NextPad password can't be reset, and notes can't be opened without their "
+                        + "password. Notes lose the recovery key when they are next saved; copies saved before keep it.",
+                List.of(new AppDialog.Choice("cancel", "Cancel", AppDialog.ButtonStyle.SECONDARY),
+                        new AppDialog.Choice("remove", "Remove", AppDialog.ButtonStyle.DANGER)),
+                "cancel", "cancel");
+        if (!"remove".equals(choice)) {
+            return;
+        }
+        KeyChain.Unlocked unlocked = deviceChain(null, false);
+        if (unlocked == null) {
+            return;
+        }
+        KeyChain.Unlocked next = unlocked.removeRecoveryKey();
+        if (!saveChain(next.chain(), false)) {
+            return;
+        }
+        useChain(next, devicePassword);
+        moveOpenNotesTo(chain, null);
+        host.saveSessionNow();
+        Toast.success(stage, "Recovery key removed");
+    }
+
+    /** Settings > Forgot your password: the recovery key unlocks the key chain, then a new password is chosen. */
+    void resetPasswordWithRecovery() {
+        KeyChain stored;
+        try {
+            stored = chainFile().read();
+        } catch (Exception e) {
+            AppDialog.error(stage, "Your key chain can't be read", e.getMessage());
+            return;
+        }
+        if (stored == null || !stored.hasRecovery()) {
+            AppDialog.info(stage, "No recovery key", "No recovery key is set up on this computer, so the password can't be reset.");
+            return;
+        }
+        KeyChain.Unlocked[] recovered = {null};
+        String key = PasswordPrompts.askRecoveryKey(stage, "Reset your NextPad password",
+                "Type your recovery key. Case, spaces and dashes don't matter.", "Next",
+                typed -> withWaitCursor(() -> {
+                    try {
+                        recovered[0] = stored.unlockWithRecovery(typed);
+                        return true;
+                    } catch (SecureNote.WrongPasswordException | RuntimeException e) {
+                        return false;
+                    }
+                }));
+        if (key == null || recovered[0] == null) {
+            return;
+        }
+        chain = recovered[0];
+        devicePassword = null;
+        unlockOthersWith(null);
+        chooseNewPasswordAfterRecovery();
+    }
+
+    /** After the recovery key unlocked the key chain: a new NextPad password, keeping every earlier one. */
+    private void chooseNewPasswordAfterRecovery() {
+        String now = PasswordPrompts.choosePassword(stage, "Choose a new NextPad password",
+                "Your recovery key opened your key chain. The new password opens every note, also those saved under "
+                        + "your old password.", null, "Your recovery key keeps working with the new password.");
+        if (now == null) {
+            Toast.info(stage, "Your notes open for now. Set a new password in Settings");
+            return;
+        }
+        KeyChain.Unlocked next = withWaitCursor(() -> chain.changePassword(now.toCharArray()));
+        if (!saveChain(next.chain(), false)) {
+            return;
+        }
+        useChain(next, now);
+        moveOpenNotesTo(next, null);
+        host.saveSessionNow();
+        Toast.success(stage, "Your new NextPad password is set");
+    }
+
+    /** Lock screen > Use your recovery key: opens the note (and, with this computer's key, the key chain). */
+    private void unlockWithRecovery(Tab tab) {
+        Document doc = tabPane.getDocument(tab);
+        if (doc == null || !doc.isLocked()) {
+            return;
+        }
+        String encrypted = doc.getLockedContent();
+        KeyChain stored = chain == null ? readChain() : null;
+        SecureNote.Opened[] opened = {null};
+        KeyChain.Unlocked[] recovered = {null};
+        String key = PasswordPrompts.askRecoveryKey(stage, "Open “" + doc.getFileName() + "” with your recovery key",
+                "Type the recovery key you stored when you created it. Case, spaces and dashes don't matter.", "Open",
+                typed -> withWaitCursor(() -> {
+                    try {
+                        if (stored != null && stored.hasRecovery()) {
+                            try {
+                                recovered[0] = stored.unlockWithRecovery(typed);
+                                opened[0] = SecureNote.open(encrypted, recovered[0]);
+                            } catch (SecureNote.WrongPasswordException e) {
+                                // another computer's recovery key, maybe: try the note itself
+                            }
+                        }
+                        if (opened[0] == null) {
+                            opened[0] = SecureNote.openWithRecovery(encrypted, typed);
+                        }
+                        return opened[0] != null;
+                    } catch (RuntimeException e) {
+                        return false;
+                    }
+                }));
+        if (key == null || opened[0] == null || !finishUnlock(tab, opened[0], null)) {
+            return;
+        }
+        if (recovered[0] != null && chain == null) {
+            chain = recovered[0];
+            devicePassword = null;
+            unlockOthersWith(null);
+            afterUnlock(tab, opened[0], null);
+            chooseNewPasswordAfterRecovery();
+        } else if (chain != null) {
+            afterUnlock(tab, opened[0], null);
+        } else {
+            offerSwitch(tab);
+        }
+    }
+
+    /** Puts a secret on the clipboard; it is cleared after 30 seconds, as text copied from a secure note. */
+    private void copySecret(String text) {
+        javafx.scene.input.ClipboardContent content = new javafx.scene.input.ClipboardContent();
+        content.putString(text);
+        Clipboard.getSystemClipboard().setContent(content);
+        afterCopy(null);
+    }
+
+    private boolean saveRecoveryKeyToFile(String key) {
+        javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
+        chooser.setTitle("Save your recovery key");
+        chooser.setInitialFileName("NextPad recovery key.txt");
+        java.io.File file = chooser.showSaveDialog(stage);
+        if (file == null) {
+            return false;
+        }
+        try {
+            Files.writeString(file.toPath(), "NextPad recovery key\n\n    " + key + "\n\nCreated "
+                    + java.time.LocalDate.now() + ". It opens your NextPad secure notes on any computer and resets a "
+                    + "forgotten NextPad password.\nKeep it safe and away from your notes (print it, or move it into a "
+                    + "password manager and delete this file).\n");
+            return true;
+        } catch (Exception e) {
+            AppDialog.error(stage, "Couldn't save your recovery key", e.getMessage());
+            return false;
+        }
     }
 
     /** The unlocked key chain and its password are this session's (forgotten when notes lock). */
@@ -863,7 +1080,13 @@ final class SecureNotes {
             return true; // the save showed its own error; the note is protected in NextPad all the same
         }
         String name = "“" + doc.getFileName() + "”";
-        Toast.success(stage, reused ? name + " is protected with your NextPad password" : name + " is protected");
+        if (!chain.chain().hasRecovery() && !suggestedRecovery) {
+            suggestedRecovery = true;
+            Toast.withAction(stage, name + " is protected. A recovery key helps if you forget your password",
+                    "Create Recovery Key", this::createRecoveryKey);
+        } else {
+            Toast.success(stage, reused ? name + " is protected with your NextPad password" : name + " is protected");
+        }
         return true;
     }
 

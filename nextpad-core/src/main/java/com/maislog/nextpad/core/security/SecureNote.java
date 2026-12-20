@@ -151,11 +151,40 @@ public final class SecureNote {
         return null;
     }
 
+    /**
+     * Opens a note with its recovery key (any case, spaces and dashes allowed). About a tenth of a second.
+     *
+     * @return the opened note, or null if the note has no recovery slot this key opens
+     * @throws IllegalArgumentException if this isn't a note, it was made by a newer NextPad, or it is damaged
+     */
+    public static Opened openWithRecovery(String fileText, String recoveryKey) {
+        String normalized = RecoveryKey.normalize(recoveryKey);
+        if (normalized == null) {
+            return null;
+        }
+        Parsed note = parse(fileText);
+        for (Slot slot : note.slots) {
+            if (!"recovery".equals(slot.type) || slot.raw != null) {
+                continue;
+            }
+            Opened opened = tryOpen(note, slot, deriveKey(normalized.toCharArray(), slot.salt, slot.iterations));
+            if (opened != null) {
+                return new Opened(opened.key(), opened.text(), null);
+            }
+        }
+        return null;
+    }
+
+    /** Whether a note can be opened with a recovery key (it has a usable recovery slot). */
+    public static boolean hasRecoverySlot(String fileText) {
+        return parse(fileText).slots.stream().anyMatch(slot -> "recovery".equals(slot.type) && slot.raw == null);
+    }
+
     /** The password generations ({@code keyId}) a note's slots name, without opening it. Empty for older notes. */
     public static List<String> keyIds(String fileText) {
         List<String> ids = new ArrayList<>();
         for (Slot slot : parse(fileText).slots) {
-            if (slot.keyId != null) {
+            if ("password".equals(slot.type) && slot.keyId != null) {
                 ids.add(slot.keyId);
             }
         }
@@ -207,7 +236,7 @@ public final class SecureNote {
     static Key createFor(KeyChain.Unlocked chain) {
         byte[] dataKey = random(32);
         try {
-            return new Key(new SecretKeySpec(dataKey, "AES"), List.of(generationSlot(chain, dataKey)));
+            return new Key(new SecretKeySpec(dataKey, "AES"), chainSlots(chain, dataKey));
         } finally {
             Arrays.fill(dataKey, (byte) 0);
         }
@@ -246,9 +275,23 @@ public final class SecureNote {
             this.slots = List.copyOf(slots);
         }
 
-        /** Whether the note opens with the key chain's current generation (else it uses an older or other password). */
+        /**
+         * Whether the note is up to date with the key chain: it opens with the current generation, and has the chain's
+         * recovery key (if any) and no slot of a retired one. Else it is rewrapped on its next save.
+         */
         public boolean isCurrentFor(KeyChain.Unlocked chain) {
-            return slots.stream().anyMatch(slot -> "password".equals(slot.type) && chain.keyId().equals(slot.keyId));
+            boolean password = slots.stream().anyMatch(slot -> "password".equals(slot.type) && chain.keyId().equals(slot.keyId));
+            KeyChain.RecoverySlotKey recovery = chain.recoverySlotKey();
+            boolean hasCurrentRecovery = recovery == null
+                    || slots.stream().anyMatch(slot -> "recovery".equals(slot.type) && recovery.keyId().equals(slot.keyId));
+            boolean staleRecovery = slots.stream().anyMatch(slot -> "recovery".equals(slot.type)
+                    && (slot.raw != null || (chain.isOwnRecovery(slot.keyId) && (recovery == null || !recovery.keyId().equals(slot.keyId)))));
+            return password && hasCurrentRecovery && !staleRecovery;
+        }
+
+        /** Whether the note has a usable recovery slot. */
+        public boolean hasRecovery() {
+            return slots.stream().anyMatch(slot -> "recovery".equals(slot.type) && slot.raw == null);
         }
 
         /**
@@ -258,9 +301,16 @@ public final class SecureNote {
         Key rewrapped(KeyChain.Unlocked chain) {
             byte[] raw = dataKey.getEncoded();
             try {
-                List<Slot> next = new ArrayList<>();
-                next.add(generationSlot(chain, raw));
-                slots.stream().filter(slot -> !"password".equals(slot.type)).forEach(next::add);
+                List<Slot> next = new ArrayList<>(chainSlots(chain, raw));
+                for (Slot slot : slots) {
+                    if ("password".equals(slot.type)) {
+                        continue; // replaced by the current generation's
+                    }
+                    if ("recovery".equals(slot.type) && (slot.raw != null || chain.isOwnRecovery(slot.keyId))) {
+                        continue; // this computer's recovery key is added fresh; retired and damaged ones go
+                    }
+                    next.add(slot); // e.g. another computer's recovery key, or a kind this version doesn't know
+                }
                 return new Key(dataKey, next);
             } finally {
                 Arrays.fill(raw, (byte) 0);
@@ -314,9 +364,21 @@ public final class SecureNote {
 
         static Slot fromJson(JsonNode node) {
             String type = node.path("type").asText();
+            if ("recovery".equals(type)) {
+                try {
+                    return parseKeySlot(node, type);
+                } catch (IllegalArgumentException e) {
+                    // e.g. rewritten by NextPad 0.9, which didn't know recovery slots: unusable, but not fatal
+                    return new Slot(type, null, 0, new byte[0], new byte[0], new byte[0], node.toString());
+                }
+            }
             if (!"password".equals(type)) {
                 return new Slot(type, null, 0, new byte[0], new byte[0], new byte[0], node.toString()); // for newer versions
             }
+            return parseKeySlot(node, type);
+        }
+
+        private static Slot parseKeySlot(JsonNode node, String type) {
             if (!"PBKDF2-HMAC-SHA256".equals(node.path("kdf").asText())) {
                 throw new IllegalArgumentException("This note uses a key method this NextPad doesn't know. Update NextPad to open it.");
             }
@@ -336,6 +398,19 @@ public final class SecureNote {
         byte[] salt = random(16);
         byte[] iv = random(12);
         return new Slot("password", null, iterations, salt, iv, encrypt(deriveKey(password, salt, iterations), iv, dataKey, KEY_AAD), null);
+    }
+
+    /** The slots a note gets from the key chain: its current password generation, and its recovery key if it has one. */
+    private static List<Slot> chainSlots(KeyChain.Unlocked chain, byte[] dataKey) {
+        List<Slot> slots = new ArrayList<>();
+        slots.add(generationSlot(chain, dataKey));
+        KeyChain.RecoverySlotKey recovery = chain.recoverySlotKey();
+        if (recovery != null) {
+            byte[] iv = random(12);
+            slots.add(new Slot("recovery", recovery.keyId(), recovery.iterations(), recovery.salt(), iv,
+                    encrypt(recovery.wrappingKey(), iv, dataKey, KEY_AAD), null));
+        }
+        return slots;
     }
 
     /** A password slot of the key chain's current generation: its salt, so the password alone still opens it anywhere. */

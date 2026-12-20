@@ -40,6 +40,8 @@ public class LockView extends StackPane {
     private final Button unlock = new Button("Unlock");
     private final Label message = new Label();
     private Consumer<String> onUnlock = p -> { };
+    private final javafx.scene.control.Hyperlink recovery = new javafx.scene.control.Hyperlink("Forgot your password? Use your recovery key");
+    private Runnable onRecovery = () -> { };
     private Timeline countdown;
 
     public LockView(String title, String subtitle) {
@@ -65,7 +67,11 @@ public class LockView extends StackPane {
         message.getStyleClass().add("np-lock-message");
         message.setMinHeight(18);
 
-        card = new VBox(10, lockBadge(30), titleLabel, subtitleLabel, spacer(6), row, message);
+        recovery.getStyleClass().add("np-dialog-message");
+        recovery.setFocusTraversable(false);
+        recovery.setOnAction(e -> onRecovery.run());
+
+        card = new VBox(10, lockBadge(30), titleLabel, subtitleLabel, spacer(6), row, message, recovery);
         card.setAlignment(Pos.CENTER);
         card.setMaxWidth(420);
         card.setPadding(new Insets(20));
@@ -76,6 +82,11 @@ public class LockView extends StackPane {
                 focusPassword();
             }
         });
+    }
+
+    /** Called when the user wants to open the note with a recovery key instead of the password. */
+    public void setOnRecovery(Runnable onRecovery) {
+        this.onRecovery = onRecovery == null ? () -> { } : onRecovery;
     }
 
     /** Called with the typed password when the user presses Enter or Unlock. */

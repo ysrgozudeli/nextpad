@@ -3,6 +3,21 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-20
+
+### Added
+- **Recovery key** for secure notes (*Settings > Recovery key > Create*): 25 letters and digits, shown once with Copy
+  and Save buttons. NextPad doesn't keep it.
+  - **Forgot your NextPad password?** The lock screen's "Use your recovery key", or *Settings > Forgot your
+    password?*, opens your key chain with it, and you choose a new password. Notes saved under every earlier
+    password keep opening.
+  - **On another computer**, the recovery key opens a note even when that computer has a different NextPad password;
+    NextPad then offers to switch the note to that computer's password.
+  - Open notes get the recovery key right away, the others the next time they are saved. *Create new* replaces it
+    (notes drop the old one when they are next saved); *Remove* turns it off.
+  - Typing it is forgiving: case, spaces and dashes don't matter, and O/0 and I/L/1 are read alike.
+- After protecting your first note, NextPad suggests creating a recovery key.
+
 ## [0.10.0] - 2026-12-20
 
 ### Changed

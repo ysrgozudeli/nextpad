@@ -24,6 +24,12 @@ import java.util.regex.Pattern;
  * When the password changes, the old generation's {@code W} is kept in {@code previous}, encrypted with the new
  * {@code W}; earlier entries are re-encrypted too, so the list stays flat and each old note is one step away.
  * No password is stored, not even encrypted: only wrapping keys.
+ * <p>
+ * An optional <em>recovery key</em> ({@link RecoveryKey}) has its own wrapping key {@code R}: notes get a second slot
+ * wrapped with {@code R}, and the chain stores {@code R} (wrapped with {@code W}, so new notes get that slot) and
+ * {@code W} (wrapped with {@code R}, so the recovery key can unlock the chain when the password is forgotten).
+ * The recovery key's text is never stored. Replaced or removed recovery keys are listed in {@code retiredRecovery},
+ * so notes drop their slots on the next save.
  * <pre>
  * {
  *   "format": "nextpad-keychain", "version": 1,
@@ -44,10 +50,16 @@ public final class KeyChain {
     private static final Pattern KEY_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    /** Recovery keys have about 125 random bits, so their key derivation can be lighter than a password's. */
+    static final int RECOVERY_ITERATIONS = 100_000;
+    private static final int MAX_RETIRED = 1000;
+
     private final Generation current;
     private final byte[] checkIv;
     private final byte[] check;
     private final List<Previous> previous;
+    private final Recovery recovery;
+    private final List<String> retiredRecovery;
 
     /** A generation's public part: its id, and how its wrapping key is derived from the password. */
     private record Generation(String keyId, int iterations, byte[] salt) {
@@ -57,11 +69,18 @@ public final class KeyChain {
     private record Previous(Generation generation, byte[] iv, byte[] key) {
     }
 
-    private KeyChain(Generation current, byte[] checkIv, byte[] check, List<Previous> previous) {
+    /** The recovery key: how its wrapping key is derived, that key wrapped with W, and W wrapped with it. */
+    private record Recovery(Generation generation, String created, byte[] iv, byte[] key, byte[] chainIv, byte[] chainKey) {
+    }
+
+    private KeyChain(Generation current, byte[] checkIv, byte[] check, List<Previous> previous, Recovery recovery,
+                     List<String> retiredRecovery) {
         this.current = current;
         this.checkIv = checkIv;
         this.check = check;
         this.previous = List.copyOf(previous);
+        this.recovery = recovery;
+        this.retiredRecovery = List.copyOf(retiredRecovery);
     }
 
     /** A first key chain for a new NextPad password. Slow on purpose (about half a second). */
@@ -72,7 +91,7 @@ public final class KeyChain {
     static Unlocked create(char[] password, int iterations) {
         Generation generation = newGeneration(iterations);
         SecretKey wrappingKey = SecureNote.deriveKey(password, generation.salt(), iterations);
-        return build(generation, wrappingKey, List.of());
+        return build(generation, wrappingKey, List.of(), null, null, null, List.of());
     }
 
     /** The current generation's id: notes saved now name it. */
@@ -88,6 +107,45 @@ public final class KeyChain {
     /** How many earlier passwords the chain holds. */
     public int previousCount() {
         return previous.size();
+    }
+
+    /** Whether a recovery key is set up. */
+    public boolean hasRecovery() {
+        return recovery != null;
+    }
+
+    /** When the recovery key was created (yyyy-MM-dd), or null. */
+    public String recoveryCreated() {
+        return recovery == null ? null : recovery.created();
+    }
+
+    /**
+     * Unlocks the key chain with the recovery key, e.g. when the password is forgotten. Then a new password can be set
+     * with {@link Unlocked#changePassword}, keeping every earlier generation.
+     *
+     * @throws SecureNote.WrongPasswordException if there is no recovery key or it isn't this one
+     */
+    public Unlocked unlockWithRecovery(String recoveryKey) throws SecureNote.WrongPasswordException {
+        String normalized = RecoveryKey.normalize(recoveryKey);
+        if (recovery == null || normalized == null) {
+            throw new SecureNote.WrongPasswordException();
+        }
+        Generation g = recovery.generation();
+        SecretKey recoveryWrapping = SecureNote.deriveKey(normalized.toCharArray(), g.salt(), g.iterations());
+        byte[] raw;
+        try {
+            raw = SecureNote.decrypt(recoveryWrapping, recovery.chainIv(), recovery.chainKey(), chainAad(g.keyId()));
+        } catch (AEADBadTagException e) {
+            throw new SecureNote.WrongPasswordException();
+        }
+        SecretKey wrappingKey = new SecretKeySpec(raw, "AES");
+        Arrays.fill(raw, (byte) 0);
+        try {
+            SecureNote.decrypt(wrappingKey, checkIv, check, CHECK_AAD);
+        } catch (AEADBadTagException e) {
+            throw new IllegalArgumentException("Your key chain is damaged: its recovery entry doesn't match.");
+        }
+        return new Unlocked(this, wrappingKey);
     }
 
     /**
@@ -164,6 +222,64 @@ public final class KeyChain {
             }
         }
 
+        /** The recovery key's id, how its wrapping key is derived, and that key (for a note's recovery slot); null if none. */
+        RecoverySlotKey recoverySlotKey() {
+            if (chain.recovery == null) {
+                return null;
+            }
+            Generation g = chain.recovery.generation();
+            return new RecoverySlotKey(g.keyId(), g.iterations(), g.salt().clone(), unwrapRecovery());
+        }
+
+        /** Whether a note's recovery slot belongs to this chain (its current or a retired recovery key). */
+        boolean isOwnRecovery(String keyId) {
+            return keyId != null && ((chain.recovery != null && chain.recovery.generation().keyId().equals(keyId))
+                    || chain.retiredRecovery.contains(keyId));
+        }
+
+        private SecretKey unwrapRecovery() {
+            Recovery r = chain.recovery;
+            try {
+                byte[] raw = SecureNote.decrypt(wrappingKey, r.iv(), r.key(), recoveryAad(r.generation().keyId()));
+                try {
+                    return new SecretKeySpec(raw, "AES");
+                } finally {
+                    Arrays.fill(raw, (byte) 0);
+                }
+            } catch (AEADBadTagException e) {
+                throw new IllegalArgumentException("Your key chain is damaged: its recovery entry was changed.");
+            }
+        }
+
+        /**
+         * A new recovery key: returns the key chain with it and the key's text, to show once. A previous recovery key
+         * is retired (notes drop its slot when they are next saved). Fast enough (about a tenth of a second).
+         */
+        public NewRecoveryKey createRecoveryKey() {
+            return createRecoveryKey(RECOVERY_ITERATIONS);
+        }
+
+        NewRecoveryKey createRecoveryKey(int iterations) {
+            String text = RecoveryKey.generate();
+            Generation g = newGeneration(iterations);
+            SecretKey recoveryWrapping = SecureNote.deriveKey(RecoveryKey.normalize(text).toCharArray(), g.salt(), iterations);
+            Unlocked next = build(chain.current, wrappingKey, chain.previous, g, recoveryWrapping, today(), retiredPlusCurrent());
+            return new NewRecoveryKey(next, text);
+        }
+
+        /** The key chain without a recovery key; notes drop its slot when they are next saved. */
+        public Unlocked removeRecoveryKey() {
+            return build(chain.current, wrappingKey, chain.previous, null, null, null, retiredPlusCurrent());
+        }
+
+        private List<String> retiredPlusCurrent() {
+            List<String> retired = new ArrayList<>(chain.retiredRecovery);
+            if (chain.recovery != null) {
+                retired.add(chain.recovery.generation().keyId());
+            }
+            return retired.size() > MAX_RETIRED ? retired.subList(retired.size() - MAX_RETIRED, retired.size()) : retired;
+        }
+
         /** A key for a new note of the current generation. Fast. */
         public SecureNote.Key newNoteKey() {
             return SecureNote.createFor(this);
@@ -190,14 +306,48 @@ public final class KeyChain {
             for (Previous p : chain.previous) {
                 kept.add(wrap(next, p.generation(), unwrapPrevious(p)));
             }
-            return build(generation, next, kept);
+            // The recovery key stays: wrapped again for the new password, and able to unlock the new chain.
+            Generation recoveryGeneration = chain.recovery == null ? null : chain.recovery.generation();
+            SecretKey recoveryWrapping = chain.recovery == null ? null : unwrapRecovery();
+            String created = chain.recovery == null ? null : chain.recovery.created();
+            return build(generation, next, kept, recoveryGeneration, recoveryWrapping, created, chain.retiredRecovery);
         }
     }
 
-    private static Unlocked build(Generation generation, SecretKey wrappingKey, List<Previous> previous) {
+    /** A new recovery key: the key chain that has it, and its text (shown once, never stored). */
+    public record NewRecoveryKey(Unlocked chain, String text) {
+    }
+
+    /** What a note's recovery slot needs. */
+    record RecoverySlotKey(String keyId, int iterations, byte[] salt, SecretKey wrappingKey) {
+    }
+
+    private static Unlocked build(Generation generation, SecretKey wrappingKey, List<Previous> previous,
+                                  Generation recoveryGeneration, SecretKey recoveryWrapping, String recoveryCreated,
+                                  List<String> retiredRecovery) {
         byte[] iv = SecureNote.random(12);
         byte[] check = SecureNote.encrypt(wrappingKey, iv, CHECK_TEXT.getBytes(StandardCharsets.UTF_8), CHECK_AAD);
-        return new Unlocked(new KeyChain(generation, iv, check, previous), wrappingKey);
+        Recovery recovery = null;
+        if (recoveryGeneration != null) {
+            String id = recoveryGeneration.keyId();
+            byte[] recoveryIv = SecureNote.random(12);
+            byte[] chainIv = SecureNote.random(12);
+            byte[] recoveryRaw = recoveryWrapping.getEncoded();
+            byte[] chainRaw = wrappingKey.getEncoded();
+            try {
+                recovery = new Recovery(recoveryGeneration, recoveryCreated,
+                        recoveryIv, SecureNote.encrypt(wrappingKey, recoveryIv, recoveryRaw, recoveryAad(id)),
+                        chainIv, SecureNote.encrypt(recoveryWrapping, chainIv, chainRaw, chainAad(id)));
+            } finally {
+                Arrays.fill(recoveryRaw, (byte) 0);
+                Arrays.fill(chainRaw, (byte) 0);
+            }
+        }
+        return new Unlocked(new KeyChain(generation, iv, check, previous, recovery, retiredRecovery), wrappingKey);
+    }
+
+    private static String today() {
+        return java.time.LocalDate.now().toString();
     }
 
     private static Previous wrap(SecretKey with, Generation generation, SecretKey key) {
@@ -208,6 +358,14 @@ public final class KeyChain {
         } finally {
             Arrays.fill(raw, (byte) 0);
         }
+    }
+
+    private static byte[] recoveryAad(String keyId) {
+        return (FORMAT + "/1/recovery/" + keyId).getBytes(StandardCharsets.US_ASCII);
+    }
+
+    private static byte[] chainAad(String keyId) {
+        return (FORMAT + "/1/chain/" + keyId).getBytes(StandardCharsets.US_ASCII);
     }
 
     /** Binds an entry to its generation, so entries can't be swapped around in the file. */
@@ -238,8 +396,22 @@ public final class KeyChain {
             json.append(i == 0 ? "\n" : ",\n").append("    { ").append(generationJson(p.generation()))
                     .append(", \"iv\": \"").append(encode(p.iv())).append("\", \"key\": \"").append(encode(p.key())).append("\" }");
         }
-        json.append(previous.isEmpty() ? "]\n" : "\n  ]\n");
-        json.append("}\n");
+        json.append(previous.isEmpty() ? "]" : "\n  ]");
+        if (recovery != null) {
+            json.append(",\n  \"recovery\": { ").append(generationJson(recovery.generation()))
+                    .append(recovery.created() != null ? ", \"created\": \"" + recovery.created() + "\"" : "")
+                    .append(", \"iv\": \"").append(encode(recovery.iv())).append("\", \"key\": \"").append(encode(recovery.key()))
+                    .append("\", \"chainIv\": \"").append(encode(recovery.chainIv()))
+                    .append("\", \"chainKey\": \"").append(encode(recovery.chainKey())).append("\" }");
+        }
+        if (!retiredRecovery.isEmpty()) {
+            json.append(",\n  \"retiredRecovery\": [");
+            for (int i = 0; i < retiredRecovery.size(); i++) {
+                json.append(i == 0 ? "" : ", ").append('"').append(retiredRecovery.get(i)).append('"');
+            }
+            json.append("]");
+        }
+        json.append("\n}\n");
         return json.toString();
     }
 
@@ -275,7 +447,20 @@ public final class KeyChain {
             }
             previous.add(new Previous(generation(node), bytes(node, "iv"), bytes(node, "key")));
         }
-        return new KeyChain(current, bytes(cur, "iv"), bytes(cur, "check"), previous);
+        Recovery recovery = null;
+        JsonNode rec = root.path("recovery");
+        if (rec.isObject()) {
+            String created = rec.path("created").asText("");
+            recovery = new Recovery(generation(rec), created.matches("\\d{4}-\\d{2}-\\d{2}") ? created : null,
+                    bytes(rec, "iv"), bytes(rec, "key"), bytes(rec, "chainIv"), bytes(rec, "chainKey"));
+        }
+        List<String> retired = new ArrayList<>();
+        for (JsonNode id : root.path("retiredRecovery")) {
+            if (isValidKeyId(id.asText("")) && retired.size() < MAX_RETIRED) {
+                retired.add(id.asText());
+            }
+        }
+        return new KeyChain(current, bytes(cur, "iv"), bytes(cur, "check"), previous, recovery, retired);
     }
 
     private static Generation generation(JsonNode node) {

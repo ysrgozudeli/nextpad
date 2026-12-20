@@ -1038,11 +1038,45 @@ public class NextPadApplication extends Application {
         chainNote.setWrapText(true);
         chainNote.setStyle("-fx-text-fill: #6b7280; -fx-font-size: 12px;");
 
+        // Recovery key: a way back when the NextPad password is forgotten.
+        String recovery = secureNotes.recoveryStatus(); // null: no NextPad password yet
+        Label recoveryState = new Label(recovery == null ? "available once you protect a note"
+                : recovery.isEmpty() ? "not set up" : "set up" + ("?".equals(recovery) ? "" : " on " + recovery));
+        recoveryState.setStyle("-fx-text-fill: #374151;");
+        javafx.scene.control.Hyperlink recoveryCreate = new javafx.scene.control.Hyperlink(
+                recovery != null && !recovery.isEmpty() ? "Create new..." : "Create...");
+        javafx.scene.control.Hyperlink recoveryRemove = new javafx.scene.control.Hyperlink("Remove");
+        javafx.scene.control.Hyperlink recoveryReset = new javafx.scene.control.Hyperlink("Forgot your password? Reset it with your recovery key...");
+        for (javafx.scene.control.Hyperlink link : List.of(recoveryCreate, recoveryRemove, recoveryReset)) {
+            link.setPadding(javafx.geometry.Insets.EMPTY);
+        }
+        boolean hasRecovery = recovery != null && !recovery.isEmpty();
+        recoveryCreate.setVisible(recovery != null);
+        recoveryCreate.setManaged(recovery != null);
+        recoveryRemove.setVisible(hasRecovery);
+        recoveryRemove.setManaged(hasRecovery);
+        recoveryReset.setVisible(hasRecovery);
+        recoveryReset.setManaged(hasRecovery);
+        javafx.scene.layout.HBox recoveryRow = new javafx.scene.layout.HBox(8, new Label("Recovery key:"), recoveryState,
+                recoveryCreate, recoveryRemove);
+        recoveryRow.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        Runnable[] recoveryActions = {secureNotes::createRecoveryKey, secureNotes::removeRecoveryKey,
+                secureNotes::resetPasswordWithRecovery};
+        List<javafx.scene.control.Hyperlink> recoveryLinks = List.of(recoveryCreate, recoveryRemove, recoveryReset);
+        for (int i = 0; i < recoveryLinks.size(); i++) {
+            javafx.scene.control.Hyperlink link = recoveryLinks.get(i);
+            Runnable action = recoveryActions[i];
+            link.setOnAction(e -> {
+                link.getScene().getWindow().hide(); // one dialog at a time; Settings can be opened again
+                javafx.application.Platform.runLater(action);
+            });
+        }
+
         javafx.scene.control.Hyperlink folder = new javafx.scene.control.Hyperlink("Open settings folder");
         folder.setOnAction(e -> getHostServices().showDocument(sessionManager.settingsFolder().toUri().toString()));
 
         VBox content = new VBox(10, autoCloseRow, autoCloseNote, showAll, autoLockRow, autoLockNote, changePassword,
-                chainRow, chainNote, folder);
+                recoveryRow, recoveryReset, chainRow, chainNote, folder);
         content.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
 
         changePassword.setOnAction(e -> {
