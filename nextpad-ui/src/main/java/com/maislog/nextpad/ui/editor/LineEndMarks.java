@@ -84,7 +84,7 @@ final class LineEndMarks {
         if (!enabled) {
             return;
         }
-        Font badgeFont = Font.font("Consolas", Math.round(area.getFontSize() * 0.75));
+        Font badgeFont = Font.font(area.editorFont().getFamily(), Math.round(area.getFontSize() * 0.75));
         List<String> names = lineEnding.get();
         try {
             int[] range = area.visibleLineRange();

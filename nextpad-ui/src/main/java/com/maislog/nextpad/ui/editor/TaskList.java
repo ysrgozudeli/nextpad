@@ -5,6 +5,7 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
+import com.maislog.nextpad.core.syntax.JsonSyntax;
 import org.fxmisc.richtext.model.StyleSpans;
 import org.fxmisc.richtext.model.StyleSpansBuilder;
 import org.fxmisc.richtext.model.TwoDimensional;
@@ -36,6 +37,9 @@ final class TaskList {
     private int dirtyFrom = Integer.MAX_VALUE;
     private int dirtyTo = -1;
     private boolean restyleScheduled;
+    private boolean json; // the lines are coloured as JSON
+    private int errorLine = -1; // a JSON error marked by JsonCheck
+    private int errorColumn = -1;
 
     TaskList(CodeEditor area) {
         this.area = area;
@@ -187,6 +191,12 @@ final class TaskList {
         int to = Math.min(dirtyTo, last);
         dirtyFrom = Integer.MAX_VALUE;
         dirtyTo = -1;
+        boolean nowJson = area.isJsonSyntax();
+        if (nowJson != json) { // e.g. "{" typed into an empty tab: every line changes colour
+            json = nowJson;
+            from = 0;
+            to = last;
+        }
         if (to < from) {
             return;
         }
@@ -199,7 +209,7 @@ final class TaskList {
                 all.add(Collections.emptyList(), 1); // the line break
                 length++;
             }
-            StyleSpans<Collection<String>> spans = lineStyle(area.getParagraph(line).getText());
+            StyleSpans<Collection<String>> spans = lineStyle(line, area.getParagraph(line).getText());
             if (spans != null) {
                 all.addAll(spans);
                 length += spans.length();
@@ -210,14 +220,18 @@ final class TaskList {
         }
     }
 
-    /** The styles of one line (checklist + SpecialChars marks), or null for an empty line. */
-    private StyleSpans<Collection<String>> lineStyle(String text) {
+    /** The styles of one line (JSON colours or checklist, + SpecialChars marks), or null for an empty line. */
+    private StyleSpans<Collection<String>> lineStyle(int line, String text) {
         if (text.isEmpty()) {
             return null;
         }
         StyleSpansBuilder<Collection<String>> spans = new StyleSpansBuilder<>();
         Matcher m = TASK.matcher(text);
-        if (!m.matches()) {
+        if (json) {
+            for (JsonSyntax.Span span : JsonSyntax.spans(text)) {
+                spans.add(span.style() == null ? Collections.emptyList() : List.of(span.style()), span.length());
+            }
+        } else if (!m.matches()) {
             spans.add(Collections.emptyList(), text.length());
         } else {
             boolean done = !m.group(3).equals(" ");
@@ -229,6 +243,43 @@ final class TaskList {
                 spans.add(done ? List.of("task-done") : Collections.emptyList(), rest);
             }
         }
-        return SpecialChars.overlay(text, spans.create(), area.isShowAllCharacters());
+        StyleSpans<Collection<String>> base = spans.create();
+        if (json && line == errorLine) { // the line underlined, the character where parsing failed highlighted
+            int at = Math.max(0, Math.min(errorColumn, text.length() - 1));
+            StyleSpansBuilder<Collection<String>> mark = new StyleSpansBuilder<>();
+            if (at > 0) {
+                mark.add(List.of("json-error-line"), at);
+            }
+            mark.add(List.of("json-error-line", "json-error"), 1);
+            if (text.length() > at + 1) {
+                mark.add(List.of("json-error-line"), text.length() - at - 1);
+            }
+            base = base.overlay(mark.create(), (style, extra) -> {
+                List<String> merged = new java.util.ArrayList<>(style);
+                merged.addAll(extra);
+                return merged;
+            });
+        }
+        return SpecialChars.overlay(text, base, area.isShowAllCharacters());
+    }
+
+    int errorLine() {
+        return errorLine;
+    }
+
+    /** Moves the JSON error mark (line -1: none); only the two lines involved are restyled. */
+    void setError(int line, int column) {
+        if (line == errorLine && column == errorColumn) {
+            return;
+        }
+        int old = errorLine;
+        errorLine = line;
+        errorColumn = column;
+        if (old >= 0) {
+            markDirty(old, old);
+        }
+        if (line >= 0) {
+            markDirty(line, line);
+        }
     }
 }

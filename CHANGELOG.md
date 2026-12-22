@@ -3,6 +3,25 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.12.0] - 2026-12-22
+
+### Added
+- **JSON highlighting**: keys, strings, numbers, true/false/null and punctuation in colour, in .json files and in
+  untitled or .txt tabs whose text starts like JSON (so a note like "[todo] buy milk" stays plain).
+- **Tools > Format JSON** (Ctrl+Shift+B) and **Minify JSON**: the selection or the whole tab, one undo step. Key
+  order, duplicate keys and numbers are kept as written (1.10 stays 1.10). In a log file, it formats the JSON on the
+  cursor's line and keeps the timestamp in front.
+- **JSON errors are marked in the text**, not in a popup: a red wavy line and the exact character highlighted, checked
+  as you type; hover it to see why.
+- **File > Import Notepad++ Session**: Notepad++'s tabs, including unsaved ones, grouped by year, so you can take a
+  whole year or pick tabs one by one. Notepad++'s own files are not changed.
+- **Open several files at once** from File > Open.
+- **Editor font** setting (*Settings*), listing the fixed-width fonts installed on your computer (Windows, macOS, Linux).
+
+### Changed
+- **Sharper, calmer text**: the bundled JetBrains Mono font (SIL Open Font License), LCD smoothing, a little more
+  line spacing and a softer text colour. Line numbers are sharper too, and the current line's number stands out.
+
 ## [0.11.0] - 2026-12-20
 
 ### Added

@@ -658,7 +658,7 @@ final class ColumnSelection {
 
     private double charWidth() {
         Text probe = new Text("M");
-        probe.setFont(Font.font("Consolas", area.getFontSize()));
+        probe.setFont(area.editorFont());
         return probe.getLayoutBounds().getWidth();
     }
 

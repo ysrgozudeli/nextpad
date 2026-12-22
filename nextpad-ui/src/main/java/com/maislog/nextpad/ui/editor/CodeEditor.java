@@ -1,6 +1,8 @@
 package com.maislog.nextpad.ui.editor;
 
 import com.maislog.nextpad.core.document.Document;
+import com.maislog.nextpad.core.document.Language;
+import com.maislog.nextpad.core.syntax.JsonSyntax;
 import javafx.geometry.Insets;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -37,12 +39,17 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
     private Document document;
     private boolean ignoreTextChanges = false;
     private double fontSize = 14.0; // Default font size
+    /** The bundled editor font (OFL, see /fonts/LICENSE-JetBrainsMono.txt); the default for new editors. */
+    public static final String BUNDLED_FONT = "JetBrains Mono";
+    private static String defaultFontFamily = BUNDLED_FONT;
+    private String fontFamily = defaultFontFamily;
     private static final double MIN_FONT_SIZE = 8.0;
     private static final double MAX_FONT_SIZE = 72.0;
     private static final String TEXT_BACKGROUND = "#f5f5f5";
     private static final String GUTTER_COLOR = "#e4e4e4";
     private static final String GUTTER_BORDER_COLOR = "#cdcdcd";
     private static final String LINE_NUMBER_COLOR = "#7a7a7a";
+    private static final String CURRENT_LINE_NUMBER_COLOR = "#1f2328";
     private final Region gutterBackground = new Region();
     private int gutterDigits = 2;
 
@@ -50,9 +57,78 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
     private ColumnSelection columnSelection;
     // Interactive Markdown checklists ("- [ ] task")
     private TaskList taskList;
+    private JsonCheck jsonCheck;
     // "Show All Characters": spaces, tabs (SpecialChars) and line ends (LineEndMarks)
     private boolean showAllCharacters;
     private LineEndMarks lineEndMarks;
+
+    static {
+        for (String file : new String[] {"JetBrainsMono-Regular.ttf", "JetBrainsMono-Bold.ttf"}) {
+            try (var in = CodeEditor.class.getResourceAsStream("/fonts/" + file)) {
+                if (in != null) {
+                    Font.loadFont(in, 14);
+                }
+            } catch (java.io.IOException e) {
+                System.err.println("Failed to load font " + file + ": " + e.getMessage());
+            }
+        }
+    }
+
+    /** The font family new editors start with (Settings > Editor font). */
+    public static void setDefaultFontFamily(String family) {
+        defaultFontFamily = family == null || family.isBlank() ? BUNDLED_FONT : family;
+    }
+
+    /** Changes this editor's font family; the size (zoom) stays. */
+    public void setFontFamily(String family) {
+        String f = family == null || family.isBlank() ? BUNDLED_FONT : family;
+        if (!f.equals(fontFamily)) {
+            fontFamily = f;
+            updateFontSize();
+        }
+    }
+
+    /**
+     * The fixed-width font families installed on this computer (any OS), the bundled one first. A family counts
+     * when narrow and wide letters and digits all have the same width.
+     */
+    /** Chinese, Japanese and Korean system fonts and symbol fonts: fixed-width Latin, but not meant for code. */
+    private static final Pattern NOT_FOR_CODE = Pattern.compile(
+            "^AR PL|UKai|UMing|Ming|SimSun|SimHei|KaiTi|FangSong|Mincho|MS Gothic|Gulim|Dotum|Batang|Gungsuh"
+                    + "|CJK|Droid Sans Fallback|WenQuanYi|Symbol|Dings|Webdings|Wingdings|Marlett",
+            Pattern.CASE_INSENSITIVE);
+
+    public static java.util.List<String> monospaceFamilies() {
+        java.util.List<String> result = new java.util.ArrayList<>(java.util.List.of(BUNDLED_FONT));
+        for (String family : Font.getFamilies()) {
+            if (family.equals(BUNDLED_FONT) || family.equalsIgnoreCase("Monospaced")
+                    || NOT_FOR_CODE.matcher(family).find()) {
+                continue; // an alias, or a CJK/symbol font whose Latin letters merely happen to be fixed-width
+            }
+            Font font = Font.font(family, 20);
+            if (!font.getFamily().equals(family)) {
+                continue; // fell back to another font
+            }
+            double narrow = width("iiiiiiiiii", font);
+            if (narrow > 0 && Math.abs(narrow - width("WWWWWWWWWW", font)) < 0.5
+                    && Math.abs(narrow - width("0000000000", font)) < 0.5
+                    && Math.abs(narrow - width("mmmmmmmmmm", font)) < 0.5) {
+                result.add(family);
+            }
+        }
+        return result;
+    }
+
+    private static double width(String text, Font font) {
+        Text probe = new Text(text);
+        probe.setFont(font);
+        return probe.getLayoutBounds().getWidth();
+    }
+
+    /** The editor font at the current size, for measuring text (column selection, gutter, badges). */
+    public Font editorFont() {
+        return Font.font(fontFamily, fontSize);
+    }
 
     public CodeEditor() {
         super(Collections.<String>emptyList(), (paragraph, classes) -> paragraph.getStyleClass().addAll(classes),
@@ -118,6 +194,7 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
 
         columnSelection = new ColumnSelection(this);
         taskList = new TaskList(this);
+        jsonCheck = new JsonCheck(this, taskList);
         lineEndMarks = new LineEndMarks(this, () -> document != null
                 && document.getLineEnding() == Document.LineEnding.CRLF ? List.of("CR", "LF") : List.of("LF"));
 
@@ -361,7 +438,7 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
 
     double gutterWidth() {
         Text probe = new Text("0");
-        probe.setFont(Font.font("Consolas", fontSize));
+        probe.setFont(editorFont());
         return Math.max(50, Math.ceil(gutterDigits * probe.getLayoutBounds().getWidth()) + 15);
     }
 
@@ -373,8 +450,13 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
         double width = gutterWidth();
         IntFunction<javafx.scene.Node> lineNumberFactory = lineIndex -> {
             Text text = new Text(String.valueOf(lineIndex + 1));
-            text.setFont(Font.font("Consolas", fontSize));
-            text.setFill(Color.web(LINE_NUMBER_COLOR));
+            text.setFont(editorFont());
+            text.setFontSmoothingType(javafx.scene.text.FontSmoothingType.LCD); // as sharp as the text
+            // The caret's line number stands out. Inline style, because editor-style.css sets the .text fill;
+            // the binding listens weakly, so numbers of lines scrolled away can be collected.
+            text.styleProperty().bind(javafx.beans.binding.Bindings.createStringBinding(
+                    () -> "-fx-fill: " + (getCurrentParagraph() == lineIndex ? CURRENT_LINE_NUMBER_COLOR : LINE_NUMBER_COLOR) + ";",
+                    currentParagraphProperty()));
 
             // RichTextFX keeps line numbers at the left edge when the text scrolls sideways and draws them on top
             // of the text, so the box is opaque (gutter colour and divider): text scrolled under it stays hidden.
@@ -401,10 +483,10 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
      */
     private void updateFontSize() {
         setStyle(
-            "-fx-font-family: 'Consolas', 'Courier New', 'Monaco', monospace; " +
+            "-fx-font-family: '" + fontFamily.replace("'", "") + "', 'Consolas', 'Menlo', monospace; " +
             "-fx-font-size: " + fontSize + "px; " +
             "-fx-background-color: " + TEXT_BACKGROUND + "; " +
-            "-fx-text-fill: #000000;"
+            "-fx-text-fill: #1f2328;"
         );
 
         // Update line numbers to match the new font size
@@ -440,6 +522,33 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
     public void resetZoom() {
         fontSize = 14.0;
         updateFontSize();
+    }
+
+    /**
+     * Whether the text is coloured as JSON: a .json file, or a plain-text tab (often untitled, pasted) whose first
+     * non-blank line starts with { or [. Checked on every restyle, so it follows typing and pasting.
+     */
+    public boolean isJsonSyntax() {
+        Language language = document == null ? Language.PLAIN_TEXT : document.getLanguage();
+        if (language == Language.JSON) {
+            return true;
+        }
+        if (language != Language.PLAIN_TEXT) {
+            return false;
+        }
+        int lines = getParagraphs().size();
+        for (int i = 0; i < lines && i < 50; i++) { // leading blank lines only; stops at the first text
+            String text = getParagraph(i).getText();
+            if (!text.isBlank()) {
+                return JsonSyntax.looksLikeJson(text);
+            }
+        }
+        return false;
+    }
+
+    /** Marks a JSON error (1-based line and column, as parsers report them) in the text, without a popup. */
+    public void showJsonError(int line, int column, String why) {
+        jsonCheck.show(line - 1, column - 1, why);
     }
 
     public boolean isShowAllCharacters() {

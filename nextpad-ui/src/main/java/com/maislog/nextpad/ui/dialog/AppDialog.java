@@ -50,6 +50,8 @@ public final class AppDialog {
 
     private static final String STYLESHEET = AppDialog.class.getResource("/dialog.css").toExternalForm();
     private static final double CARD_WIDTH = 400;
+    /** Key in the extra node's properties: the card width it needs, when wider than the default. */
+    public static final String WIDTH_PROPERTY = "appDialog.width";
 
     private AppDialog() {
     }
@@ -141,8 +143,11 @@ public final class AppDialog {
         card.getStyleClass().add("np-dialog-card");
         card.setAlignment(Pos.TOP_CENTER);
         card.setPadding(new Insets(28, 28, 22, 28));
-        card.setPrefWidth(CARD_WIDTH);
-        card.setMaxWidth(CARD_WIDTH);
+        // Wide content (e.g. a list) asks for a wider card by putting WIDTH_PROPERTY on the extra node.
+        double cardWidth = extra != null && extra.getProperties().get(WIDTH_PROPERTY) instanceof Number n
+                ? Math.max(CARD_WIDTH, n.doubleValue()) : CARD_WIDTH;
+        card.setPrefWidth(cardWidth);
+        card.setMaxWidth(cardWidth);
         card.setEffect(new DropShadow(BlurType.GAUSSIAN, Color.rgb(0, 0, 0, 0.22), 26, 0, 0, 6));
         card.getChildren().addAll(icon != null ? icon : kindIcon(kind), titleLabel);
 

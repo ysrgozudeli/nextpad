@@ -25,6 +25,7 @@ public class AppMenuBar extends MenuBar {
         MenuItem newItem = createMenuItem("New", "Ctrl+N");
         MenuItem newDrawingItem = createMenuItem("New Drawing", "Ctrl+Shift+N");
         MenuItem openItem = createMenuItem("Open", "Ctrl+O");
+        MenuItem importNppItem = createMenuItem("Import Notepad++ Session...", null);
         MenuItem saveItem = createMenuItem("Save", "Ctrl+S");
         MenuItem saveAsItem = createMenuItem("Save As", "Ctrl+Shift+S");
         MenuItem newSecureItem = createMenuItem("New Secure Note", null);
@@ -37,7 +38,7 @@ public class AppMenuBar extends MenuBar {
         recentFilesMenu = new Menu("Recent Files"); // filled by the application
 
         fileMenu.getItems().addAll(
-                newItem, newDrawingItem, openItem, recentFilesMenu,
+                newItem, newDrawingItem, openItem, recentFilesMenu, importNppItem,
                 new SeparatorMenuItem(),
                 saveItem, saveAsItem,
                 new SeparatorMenuItem(),
@@ -98,11 +99,13 @@ public class AppMenuBar extends MenuBar {
         MenuItem settingsItem = createMenuItem("Settings", "Ctrl+,");
 
         MenuItem explainCronItem = createMenuItem("Explain Cron", "Ctrl+Shift+E");
+        MenuItem formatJsonItem = createMenuItem("Format JSON", "Ctrl+Shift+B");
+        MenuItem minifyJsonItem = createMenuItem("Minify JSON", null);
         MenuItem mermaidPreviewItem = createMenuItem("Mermaid Preview", "Ctrl+Shift+M");
         MenuItem markdownPreviewItem = createMenuItem("Markdown Preview", "Ctrl+Shift+V");
         MenuItem drawOnScreenItem = createMenuItem("Draw on Screen", "Ctrl+Shift+H");
 
-        toolsMenu.getItems().addAll(drawingItem, new SeparatorMenuItem(), newChecklistItem, toggleTaskItem, new SeparatorMenuItem(), decodeJwtItem, explainCronItem, insertPasswordItem, mermaidPreviewItem, markdownPreviewItem,
+        toolsMenu.getItems().addAll(drawingItem, new SeparatorMenuItem(), newChecklistItem, toggleTaskItem, new SeparatorMenuItem(), formatJsonItem, minifyJsonItem, decodeJwtItem, explainCronItem, insertPasswordItem, mermaidPreviewItem, markdownPreviewItem,
                 new SeparatorMenuItem(), drawOnScreenItem,
                 new SeparatorMenuItem(), settingsItem);
 

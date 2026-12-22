@@ -71,6 +71,8 @@ UI behaviour has no automated tests in the repo; verify UI changes by driving th
 
 - Use `CodeEditor.visibleLineRange()` + `getParagraphBoundsOnScreen(line)` for overlays: `getVisibleParagraphs()`
   goes stale after the editor is re-parented (e.g. into the preview split).
+- Editor font: bundled JetBrains Mono (`resources/fonts`, OFL) or `Settings.editorFont`. Measure text with
+  `CodeEditor.editorFont()`, never a hard-coded family (column selection, gutter and badges must match).
 - The editor holds text with LF line ends only; `Document.fromFileText` remembers CRLF and `getContentForSave()` restores it.
   Always save via `getContentForSave()`.
 - Write files with `Document.getFileContent()` (via `writeDocument`): it encrypts secure notes. A secure note's

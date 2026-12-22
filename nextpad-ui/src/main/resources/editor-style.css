@@ -1,3 +1,14 @@
+/* Editor text: LCD (ClearType-like) antialiasing instead of JavaFX's grey default, which looks thin and blurry;
+   a soft near-black; a little space between lines. Kept first so task/whitespace styles below can override the fill. */
+.text {
+    -fx-font-smoothing-type: lcd;
+    -fx-fill: #1f2328;
+}
+
+.paragraph-text {
+    -fx-line-spacing: 0.25em;
+}
+
 /* Line number area - full height background */
 .paragraph-box:left {
     -fx-background-color: #ebe8e0;
@@ -58,4 +69,32 @@
     -fx-background-radius: 3;
     -fx-text-fill: #ffffff;
     -fx-padding: 0 2 0 2;
+}
+
+/* JSON (see JsonSyntax): colours close to Notepad++'s and GitHub's light themes */
+.json-key { -fx-fill: #0b5cad; }
+.json-string { -fx-fill: #a3151e; }
+.json-number { -fx-fill: #0a7d5a; }
+.json-literal { -fx-fill: #7c3aed; -fx-font-weight: bold; }
+.json-punct { -fx-fill: #57606a; }
+/* The first JSON error (see JsonCheck): the line underlined, the failing character highlighted */
+.json-error-line {
+    -rtfx-underline-color: #d1242f;
+    -rtfx-underline-width: 1;
+    -rtfx-underline-wave-radius: 2;
+}
+.json-error {
+    -rtfx-background-color: #ffd7d5;
+    -fx-fill: #b42318;
+}
+
+/* The first JSON error (see JsonCheck): the line underlined, the failing character highlighted */
+.json-error-line {
+    -rtfx-underline-color: #d1242f;
+    -rtfx-underline-width: 1;
+    -rtfx-underline-wave-radius: 2;
+}
+.json-error {
+    -rtfx-background-color: #ffd7d5;
+    -fx-fill: #b42318;
 }

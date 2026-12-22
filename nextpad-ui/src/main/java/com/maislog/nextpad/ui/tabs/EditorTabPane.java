@@ -120,6 +120,12 @@ public class EditorTabPane extends TabPane {
         editorMap.values().forEach(editor -> editor.setWordWrap(wrap));
     }
 
+    /** Settings > Editor font: changes every open editor and the ones opened later. */
+    public void setEditorFont(String family) {
+        CodeEditor.setDefaultFontFamily(family);
+        editorMap.values().forEach(editor -> editor.setFontFamily(family));
+    }
+
     /**
      * Creates a new editor tab for a document.
      */

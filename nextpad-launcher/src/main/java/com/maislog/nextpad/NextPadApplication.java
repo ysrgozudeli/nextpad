@@ -1,6 +1,7 @@
 package com.maislog.nextpad;
 
 import com.maislog.nextpad.core.config.Settings;
+import com.maislog.nextpad.core.importer.NotepadPlusPlusSession;
 import com.maislog.nextpad.core.document.Document;
 import com.maislog.nextpad.core.drawing.DrawingData;
 import com.maislog.nextpad.core.security.SecureNote;
@@ -171,6 +172,7 @@ public class NextPadApplication extends Application {
             }
         });
         installWindowTitleUpdates();
+        tabPane.setEditorFont(sessionManager.settings().editorFont);
         sessionManager.restoreWindow();
         primaryStage.show();
 
@@ -198,6 +200,7 @@ public class NextPadApplication extends Application {
         menuBar.getMenuItem("File", "New").setOnAction(e -> createNewDocument());
         menuBar.getMenuItem("File", "New Drawing").setOnAction(e -> createNewDrawing());
         menuBar.getMenuItem("File", "Open").setOnAction(e -> openFile());
+        menuBar.getMenuItem("File", "Import Notepad++ Session...").setOnAction(e -> importNotepadPlusPlus());
         menuBar.getMenuItem("File", "Reopen Closed Tab").setOnAction(e -> reopenClosedTab());
         menuBar.getMenuItem("Tools", "Settings").setOnAction(e -> showSettings());
         menuBar.getMenuItem("File", "Save").setOnAction(e -> saveFile());
@@ -232,6 +235,8 @@ public class NextPadApplication extends Application {
         menuBar.getMenuItem("Tools", "New Checklist").setOnAction(e -> createNewChecklist());
         menuBar.getMenuItem("Tools", "Toggle Checklist Item").setOnAction(e -> toggleChecklistItem());
         menuBar.getMenuItem("Tools", "Decode JWT").setOnAction(e -> decodeJwt());
+        menuBar.getMenuItem("Tools", "Format JSON").setOnAction(e -> reshapeJson(true));
+        menuBar.getMenuItem("Tools", "Minify JSON").setOnAction(e -> reshapeJson(false));
         menuBar.getMenuItem("Tools", "Insert Strong Password").setOnAction(e -> secureNotes.insertStrongPassword());
         menuBar.getMenuItem("Tools", "Explain Cron").setOnAction(e -> explainCron());
         menuBar.getMenuItem("Tools", "Mermaid Preview").setOnAction(e -> toggleMermaidPreview());
@@ -528,11 +533,80 @@ public class NextPadApplication extends Application {
         );
 
         fileChooser.setInitialDirectory(startFolder());
-        File file = fileChooser.showOpenDialog(primaryStage);
-
-        if (file != null) {
-            openPath(file);
+        // Several files at once (Ctrl/Shift+click); the last one stays selected.
+        List<File> files = fileChooser.showOpenMultipleDialog(primaryStage);
+        if (files != null) {
+            files.forEach(this::openPath);
         }
+    }
+
+    // ------------------------------------------------------------------ Notepad++ import
+
+    /** File > Import Notepad++ Session: pick Notepad++ tabs and open them here. Notepad++'s files stay untouched. */
+    private void importNotepadPlusPlus() {
+        Path session = NotepadPlusPlusSession.defaultSessionFile();
+        if (session == null) {
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Find Notepad++'s session.xml");
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Notepad++ session", "session.xml"));
+            File chosen = chooser.showOpenDialog(primaryStage);
+            if (chosen == null) {
+                return;
+            }
+            session = chosen.toPath();
+        }
+        List<NotepadPlusPlusSession.Tab> tabs;
+        try {
+            tabs = NotepadPlusPlusSession.read(session);
+        } catch (IOException e) {
+            AppDialog.error(primaryStage, "Can't read the Notepad++ session", e.getMessage());
+            return;
+        }
+        if (tabs.isEmpty()) {
+            AppDialog.info(primaryStage, "Nothing to import", "The Notepad++ session at " + session + " has no tabs to bring over.");
+            return;
+        }
+        List<NotepadPlusPlusSession.Tab> chosen = NotepadPlusPlusImportDialog.choose(primaryStage, tabs);
+        if (chosen.isEmpty()) {
+            return;
+        }
+        javafx.scene.control.Tab last = null;
+        List<String> failed = new ArrayList<>();
+        for (NotepadPlusPlusSession.Tab tab : chosen) {
+            try {
+                javafx.scene.control.Tab opened;
+                if (!tab.unsaved()) {
+                    opened = openPath(tab.file().toFile(), false);
+                } else if (tab.file() != null && isOpen(tab.file())) {
+                    failed.add(tab.name() + " (already open here)");
+                    continue;
+                } else {
+                    String raw = NotepadPlusPlusSession.decode(Files.readAllBytes(tab.source()));
+                    // unsaved text: an untitled tab, or the file with its unsaved changes (modified, saved on Ctrl+S)
+                    opened = openRestored(tab.file(), tab.file() == null ? tab.name() : null,
+                            raw.replace("\r\n", "\n"), Document.LineEnding.detectFromContent(raw), false);
+                }
+                if (opened != null) {
+                    last = opened;
+                }
+            } catch (IOException | RuntimeException e) {
+                failed.add(tab.name() + " (" + e.getMessage() + ")");
+            }
+        }
+        if (last != null) {
+            tabPane.getSelectionModel().select(last);
+        }
+        if (!failed.isEmpty()) {
+            AppDialog.warning(primaryStage, "Some tabs were not imported",
+                    String.join("\n", failed.subList(0, Math.min(15, failed.size())))
+                            + (failed.size() > 15 ? "\n... and " + (failed.size() - 15) + " more" : ""));
+        }
+    }
+
+    private boolean isOpen(Path file) {
+        Path wanted = file.toAbsolutePath().normalize();
+        return tabPane.getTabs().stream().map(tabPane::getDocument)
+                .anyMatch(d -> d != null && d.getFilePath() != null && d.getFilePath().toAbsolutePath().normalize().equals(wanted));
     }
 
     /** Opens a file in a new tab (a drawing tab for .npdraw files) and adds it to Recent Files. */
@@ -908,6 +982,72 @@ public class NextPadApplication extends Application {
     }
 
     /**
+     * Tools > Format JSON / Minify JSON: the selection, or the whole text, in one undo step. Invalid JSON is
+     * left as it is and the cursor goes to the error.
+     */
+    private void reshapeJson(boolean pretty) {
+        CodeEditor editor = tabPane.getActiveEditor();
+        if (editor == null) {
+            AppDialog.info(primaryStage, "No text tab open", "Open a tab with JSON in it, or select the JSON to format.");
+            return;
+        }
+        var selection = editor.getSelection();
+        boolean all = selection.getLength() == 0;
+        int start = all ? 0 : selection.getStart();
+        String text = all ? editor.getText() : editor.getSelectedText();
+        if (all && !editor.isJsonSyntax()) {
+            // Not a JSON tab (e.g. a log): the JSON on the cursor's line, after any prefix such as a timestamp.
+            int line = editor.getCurrentParagraph();
+            String lineText = editor.getParagraph(line).getText();
+            int brace = indexOfJson(lineText);
+            if (brace < 0) {
+                com.maislog.nextpad.ui.dialog.Toast.show(primaryStage, AppDialog.Kind.INFO,
+                        "No JSON on this line: put the cursor on a JSON line, or select the JSON");
+                return;
+            }
+            all = false;
+            start = editor.getAbsolutePosition(line, brace);
+            text = lineText.substring(brace).stripTrailing();
+        }
+        try {
+            String result = pretty ? com.maislog.nextpad.core.syntax.JsonSyntax.format(text)
+                    : com.maislog.nextpad.core.syntax.JsonSyntax.minify(text);
+            if (!result.equals(text)) {
+                editor.replaceText(start, start + text.length(), result);
+            }
+            if (all) {
+                editor.moveTo(0);
+                editor.requestFollowCaret();
+            } else {
+                editor.selectRange(start, start + result.length());
+            }
+        } catch (com.maislog.nextpad.core.syntax.JsonSyntax.Invalid e) {
+            int line = editor.offsetToPosition(start, org.fxmisc.richtext.model.TwoDimensional.Bias.Forward).getMajor()
+                    + e.line - 1;
+            int column = (e.line == 1 ? editor.offsetToPosition(start,
+                    org.fxmisc.richtext.model.TwoDimensional.Bias.Forward).getMinor() : 0) + Math.max(0, e.column - 1);
+            line = Math.min(line, editor.getParagraphs().size() - 1);
+            column = Math.min(column, editor.getParagraph(line).length());
+            editor.moveTo(line, column);
+            editor.requestFollowCaret();
+            editor.showJsonError(line + 1, column + 1, e.getMessage()); // marked in the text; no popup
+            com.maislog.nextpad.ui.dialog.Toast.show(primaryStage, AppDialog.Kind.WARNING,
+                    "Not formatted: invalid JSON at line " + (line + 1) + ", column " + (column + 1));
+        }
+    }
+
+    /** Where JSON starts on a line: its first { or [ (a log line's prefix comes before it), or -1. */
+    private static int indexOfJson(String line) {
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if ((c == '{' || c == '[') && com.maislog.nextpad.core.syntax.JsonSyntax.looksLikeJson(line.substring(i))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
      * Tools > Decode JWT: decodes the selected token (or the one under the cursor)
      * and shows the result in a new tab.
      */
@@ -984,6 +1124,18 @@ public class NextPadApplication extends Application {
                 + "and closed tabs come back with Ctrl+Shift+T.");
         autoCloseNote.setWrapText(true);
         autoCloseNote.setStyle("-fx-text-fill: #6b7280; -fx-font-size: 12px;");
+
+        // Editor font: the bundled JetBrains Mono, or a monospace font this computer has.
+        // Found on any OS (Windows, macOS, Linux) by measuring the installed fonts.
+        List<String> fontChoices = new ArrayList<>(com.maislog.nextpad.ui.editor.CodeEditor.monospaceFamilies());
+        if (settings.editorFont != null && !fontChoices.contains(settings.editorFont)) {
+            fontChoices.add(settings.editorFont); // a value typed into settings.json
+        }
+        javafx.scene.control.ComboBox<String> editorFont = new javafx.scene.control.ComboBox<>(
+                javafx.collections.FXCollections.observableArrayList(fontChoices));
+        editorFont.setValue(settings.editorFont == null ? com.maislog.nextpad.ui.editor.CodeEditor.BUNDLED_FONT : settings.editorFont);
+        javafx.scene.layout.HBox fontRow = new javafx.scene.layout.HBox(8, new Label("Editor font"), editorFont);
+        fontRow.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
 
         javafx.scene.control.CheckBox showAll = new javafx.scene.control.CheckBox("Show all characters (spaces, tabs, line endings)");
         showAll.setSelected(toolBar.getShowAllCharactersButton().isSelected());
@@ -1075,7 +1227,7 @@ public class NextPadApplication extends Application {
         javafx.scene.control.Hyperlink folder = new javafx.scene.control.Hyperlink("Open settings folder");
         folder.setOnAction(e -> getHostServices().showDocument(sessionManager.settingsFolder().toUri().toString()));
 
-        VBox content = new VBox(10, autoCloseRow, autoCloseNote, showAll, autoLockRow, autoLockNote, changePassword,
+        VBox content = new VBox(10, fontRow, autoCloseRow, autoCloseNote, showAll, autoLockRow, autoLockNote, changePassword,
                 recoveryRow, recoveryReset, chainRow, chainNote, folder);
         content.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
 
@@ -1111,6 +1263,9 @@ public class NextPadApplication extends Application {
         settings.autoCloseUnusedTabs = autoClose.isSelected();
         settings.autoCloseAfterDays = days.getValue();
         settings.secureNotesLockAfterSeconds = lockAfter.getValue() == null ? Settings.DEFAULT_SECURE_LOCK_SECONDS : lockAfter.getValue();
+        String font = editorFont.getValue();
+        settings.editorFont = font == null || font.equals(com.maislog.nextpad.ui.editor.CodeEditor.BUNDLED_FONT) ? null : font;
+        tabPane.setEditorFont(settings.editorFont);
         secureNotes.refreshStatus();
         sessionManager.saveSettings();
         toolBar.getShowAllCharactersButton().setSelected(showAll.isSelected()); // saves itself
