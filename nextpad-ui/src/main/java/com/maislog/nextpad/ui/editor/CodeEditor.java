@@ -47,7 +47,9 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
     private static final double MAX_FONT_SIZE = 72.0;
     private static final String TEXT_BACKGROUND = "#f5f5f5";
     private static final String GUTTER_COLOR = "#e4e4e4";
-    private static final String GUTTER_BORDER_COLOR = "#cdcdcd";
+    private static final String GUTTER_BORDER_COLOR = "#dcdcdc";
+    /** Breathing room between the divider and the text, in the text's background colour (part of the gutter width). */
+    private static final double GUTTER_GAP = 4;
     private static final String LINE_NUMBER_COLOR = "#7a7a7a";
     private static final String CURRENT_LINE_NUMBER_COLOR = "#1f2328";
     private final Region gutterBackground = new Region();
@@ -389,7 +391,7 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
     @Override
     protected void layoutChildren() {
         super.layoutChildren();
-        gutterBackground.resizeRelocate(0, 0, gutterWidth(), getHeight());
+        gutterBackground.resizeRelocate(0, 0, gutterWidth() - GUTTER_GAP, getHeight());
     }
 
     private int lineNumberDigits() {
@@ -439,7 +441,7 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
     double gutterWidth() {
         Text probe = new Text("0");
         probe.setFont(editorFont());
-        return Math.max(50, Math.ceil(gutterDigits * probe.getLayoutBounds().getWidth()) + 15);
+        return Math.max(50, Math.ceil(gutterDigits * probe.getLayoutBounds().getWidth()) + 15) + GUTTER_GAP;
     }
 
     /**
@@ -461,10 +463,12 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
             // RichTextFX keeps line numbers at the left edge when the text scrolls sideways and draws them on top
             // of the text, so the box is opaque (gutter colour and divider): text scrolled under it stays hidden.
             javafx.scene.layout.HBox hbox = new javafx.scene.layout.HBox(text);
-            hbox.setStyle("-fx-background-color: " + GUTTER_COLOR + ";"
+            // The gutter colour stops GUTTER_GAP before the text; the gap has the text's background.
+            hbox.setStyle("-fx-background-color: " + TEXT_BACKGROUND + ", " + GUTTER_COLOR + ";"
+                    + "-fx-background-insets: 0, 0 " + GUTTER_GAP + " 0 0;"
                     + "-fx-border-color: transparent " + GUTTER_BORDER_COLOR + " transparent transparent;"
-                    + "-fx-border-width: 0 1 0 0;");
-            hbox.setPadding(new Insets(0, 10, 0, 5));
+                    + "-fx-border-width: 0 1 0 0; -fx-border-insets: 0 " + GUTTER_GAP + " 0 0;");
+            hbox.setPadding(new Insets(0, 10 + GUTTER_GAP, 0, 5));
             // Top, not centre: with word wrap a line can span several rows; its number goes on the first.
             hbox.setAlignment(javafx.geometry.Pos.TOP_RIGHT);
             hbox.setMinWidth(width);

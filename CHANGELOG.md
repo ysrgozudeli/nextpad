@@ -3,6 +3,11 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.12.1] - 2026-12-22
+
+### Changed
+- A little breathing room between the line numbers and the text, and a softer divider.
+
 ## [0.12.0] - 2026-12-22
 
 ### Added
