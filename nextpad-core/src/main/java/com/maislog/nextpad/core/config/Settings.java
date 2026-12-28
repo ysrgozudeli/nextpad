@@ -8,7 +8,7 @@ import com.fasterxml.jackson.annotation.JsonPropertyOrder;
  * readable and safe to edit by hand; unknown keys are ignored and missing keys keep their defaults.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-@JsonPropertyOrder({"showAllCharacters", "wordWrap", "editorFont", "autoCloseUnusedTabs", "autoCloseAfterDays", "secureNotesLockAfterSeconds"})
+@JsonPropertyOrder({"showAllCharacters", "wordWrap", "showChangedLines", "editorFont", "autoCloseUnusedTabs", "autoCloseAfterDays", "secureNotesLockAfterSeconds"})
 public class Settings {
 
     public static final int DEFAULT_AUTO_CLOSE_DAYS = 90;
@@ -18,6 +18,12 @@ public class Settings {
 
     /** View > Word Wrap: long lines continue on the next row instead of scrolling sideways. */
     public boolean wordWrap = false;
+
+    /**
+     * View > Show Changed Lines: a stripe beside changed lines, orange until saved, then green. On by
+     * default; the stripes are subtle and only appear once a tab has unsaved edits.
+     */
+    public boolean showChangedLines = true;
 
     /** The editor's font family; null (the default) uses the bundled JetBrains Mono. */
     public String editorFont = null;

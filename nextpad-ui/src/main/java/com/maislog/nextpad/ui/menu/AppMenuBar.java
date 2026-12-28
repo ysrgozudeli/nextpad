@@ -13,6 +13,7 @@ public class AppMenuBar extends MenuBar {
 
     private javafx.scene.control.CheckMenuItem showAllCharactersItem;
     private javafx.scene.control.CheckMenuItem wordWrapItem;
+    private javafx.scene.control.CheckMenuItem showChangedLinesItem;
     private Menu recentFilesMenu;
 
     public AppMenuBar() {
@@ -84,9 +85,10 @@ public class AppMenuBar extends MenuBar {
         showAllCharactersItem = new javafx.scene.control.CheckMenuItem("Show All Characters");
         wordWrapItem = new javafx.scene.control.CheckMenuItem("Word Wrap");
         wordWrapItem.setAccelerator(KeyCombination.valueOf("Alt+Z"));
+        showChangedLinesItem = new javafx.scene.control.CheckMenuItem("Show Changed Lines");
 
         viewMenu.getItems().addAll(zoomInItem, zoomOutItem, resetZoomItem, new SeparatorMenuItem(),
-                wordWrapItem, showAllCharactersItem);
+                wordWrapItem, showAllCharactersItem, showChangedLinesItem);
 
         // Tools Menu
         Menu toolsMenu = new Menu("Tools");
@@ -143,6 +145,11 @@ public class AppMenuBar extends MenuBar {
     /** View > Word Wrap (Alt+Z). */
     public javafx.scene.control.CheckMenuItem getWordWrapItem() {
         return wordWrapItem;
+    }
+
+    /** View > Show Changed Lines: a stripe beside the lines changed since the last save. */
+    public javafx.scene.control.CheckMenuItem getShowChangedLinesItem() {
+        return showChangedLinesItem;
     }
 
     public MenuItem getMenuItem(String menuText, String itemText) {

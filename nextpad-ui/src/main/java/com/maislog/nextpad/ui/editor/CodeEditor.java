@@ -63,6 +63,8 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
     // "Show All Characters": spaces, tabs (SpecialChars) and line ends (LineEndMarks)
     private boolean showAllCharacters;
     private LineEndMarks lineEndMarks;
+    // Stripes for changed lines: orange unsaved, green saved this session (ChangeMarks)
+    private ChangeMarks changeMarks;
 
     static {
         for (String file : new String[] {"JetBrainsMono-Regular.ttf", "JetBrainsMono-Bold.ttf"}) {
@@ -199,6 +201,7 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
         jsonCheck = new JsonCheck(this, taskList);
         lineEndMarks = new LineEndMarks(this, () -> document != null
                 && document.getLineEnding() == Document.LineEnding.CRLF ? List.of("CR", "LF") : List.of("LF"));
+        changeMarks = new ChangeMarks(this);
 
         // Load custom CSS for column selection highlighting
         try {
@@ -612,6 +615,23 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
         return isWrapText();
     }
 
+    /**
+     * View > Show Changed Lines: orange stripes beside unsaved lines, green beside saved ones. The
+     * comparison is against {@link Document#getBaseline()}, so undoing back to the saved text clears it.
+     */
+    public void setShowChangedLines(boolean show) {
+        changeMarks.setEnabled(show);
+    }
+
+    public boolean isShowChangedLines() {
+        return changeMarks.isEnabled();
+    }
+
+    /** The document was saved: its baseline moved, so the stripes are compared again (and usually go away). */
+    public void markDocumentSaved() {
+        changeMarks.refresh();
+    }
+
     /** Sets the font size (zoom), e.g. when restoring a session. */
     public void setFontSize(double size) {
         if (size >= MIN_FONT_SIZE && size <= MAX_FONT_SIZE && size != fontSize) {
@@ -632,6 +652,7 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
         this.document = document;
         loadDocumentContent();
         lineEndMarks.markDirty(); // the line ending may differ
+        changeMarks.refresh(); // the baseline is this document's
     }
 
     /**
@@ -642,6 +663,8 @@ public class CodeEditor extends GenericStyledArea<Collection<String>, String, Co
             ignoreTextChanges = true;
             replaceText(document.getContent());
             ignoreTextChanges = false;
+            // Loading is not an edit: without this, the first Undo would take the whole text away.
+            getUndoManager().forgetHistory();
             document.setModified(false);
         }
     }

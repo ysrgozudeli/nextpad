@@ -3,6 +3,23 @@
 All notable changes to NextPad are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.13.0] - 2026-12-28
+
+### Added
+- **Changed lines are marked beside the line numbers**, like Notepad++: orange for lines changed since the last save,
+  green for lines changed and saved since the file was opened. Undo back to the saved text and the orange mark goes
+  away. Tabs brought back with unsaved changes after a restart show them too. *View > Show Changed Lines*, the new
+  toolbar button or *Settings* turn it off.
+- **Toolbar**: Undo and Redo (greyed out when there is nothing to undo or redo), Cut, Copy, Paste, Find, Replace,
+  Zoom in and out, Close tab, Show changed lines and Format JSON.
+
+### Changed
+- **The toolbar is grouped like Notepad++'s**: files, clipboard, undo/redo, search, zoom, view options, document tools,
+  drawing.
+
+### Fixed
+- **Undo right after opening a file emptied the tab**: opening a file was recorded as an edit. It no longer is.
+
 ## [0.12.1] - 2026-12-22
 
 ### Changed

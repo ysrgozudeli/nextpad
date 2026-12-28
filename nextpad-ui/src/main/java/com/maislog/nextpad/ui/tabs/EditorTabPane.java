@@ -120,6 +120,23 @@ public class EditorTabPane extends TabPane {
         editorMap.values().forEach(editor -> editor.setWordWrap(wrap));
     }
 
+    private boolean showChangedLines = true;
+
+    /** View > Show Changed Lines, for every text tab (open now or later). */
+    public void setShowChangedLines(boolean show) {
+        showChangedLines = show;
+        editorMap.values().forEach(editor -> editor.setShowChangedLines(show));
+    }
+
+    /** A document was saved: its change stripes are compared against the new baseline. */
+    public void markDocumentSaved(Document document) {
+        for (var tab : editorMap.keySet()) {
+            if (getDocument(tab) == document) {
+                editorMap.get(tab).markDocumentSaved();
+            }
+        }
+    }
+
     /** Settings > Editor font: changes every open editor and the ones opened later. */
     public void setEditorFont(String family) {
         CodeEditor.setDefaultFontFamily(family);
@@ -154,6 +171,7 @@ public class EditorTabPane extends TabPane {
         document.setModified(modified);
         editor.setShowAllCharacters(showAllCharacters);
         editor.setWordWrap(wordWrap);
+        editor.setShowChangedLines(showChangedLines);
         // Update tab title when document is modified
         editor.textProperty().addListener((obs, oldText, newText) -> updateTabTitle(tab, document));
         tab.setContent(editor);

@@ -172,6 +172,7 @@ public class NextPadApplication extends Application {
             }
         });
         installWindowTitleUpdates();
+        installUndoButtonState();
         tabPane.setEditorFont(sessionManager.settings().editorFont);
         sessionManager.restoreWindow();
         primaryStage.show();
@@ -254,6 +255,18 @@ public class NextPadApplication extends Application {
         toolBar.getOpenButton().setOnAction(e -> openFile());
         toolBar.getSaveButton().setOnAction(e -> saveFile());
         toolBar.getSaveAllButton().setOnAction(e -> saveAllFiles());
+        // Same as the menu items (and their shortcuts), for text tabs and drawings alike.
+        toolBar.getCutButton().setOnAction(e -> menuBar.getMenuItem("Edit", "Cut").fire());
+        toolBar.getCopyButton().setOnAction(e -> menuBar.getMenuItem("Edit", "Copy").fire());
+        toolBar.getPasteButton().setOnAction(e -> menuBar.getMenuItem("Edit", "Paste").fire());
+        toolBar.getUndoButton().setOnAction(e -> menuBar.getMenuItem("Edit", "Undo").fire());
+        toolBar.getRedoButton().setOnAction(e -> menuBar.getMenuItem("Edit", "Redo").fire());
+        toolBar.getFindButton().setOnAction(e -> menuBar.getMenuItem("Search", "Find").fire());
+        toolBar.getReplaceButton().setOnAction(e -> menuBar.getMenuItem("Search", "Replace").fire());
+        toolBar.getCloseButton().setOnAction(e -> menuBar.getMenuItem("File", "Close Tab").fire());
+        toolBar.getZoomInButton().setOnAction(e -> menuBar.getMenuItem("View", "Zoom In").fire());
+        toolBar.getZoomOutButton().setOnAction(e -> menuBar.getMenuItem("View", "Zoom Out").fire());
+        toolBar.getFormatJsonButton().setOnAction(e -> menuBar.getMenuItem("Tools", "Format JSON").fire());
         toolBar.getNewDrawingButton().setOnAction(e -> createNewDrawing());
         toolBar.getMermaidButton().setOnAction(e -> toggleMermaidPreview());
         toolBar.getMarkdownButton().setOnAction(e -> toggleMarkdownPreview());
@@ -278,6 +291,17 @@ public class NextPadApplication extends Application {
         wordWrapButton.addListener((obs, was, wrap) -> {
             tabPane.setWordWrap(wrap);
             sessionManager.settings().wordWrap = wrap;
+            sessionManager.saveSettings();
+        });
+
+        // Show Changed Lines: same pattern, toolbar button and View menu item in sync, remembered.
+        var changedLinesItem = menuBar.getShowChangedLinesItem();
+        toolBar.getShowChangedLinesButton().selectedProperty().bindBidirectional(changedLinesItem.selectedProperty());
+        changedLinesItem.setSelected(sessionManager.settings().showChangedLines);
+        tabPane.setShowChangedLines(changedLinesItem.isSelected());
+        changedLinesItem.selectedProperty().addListener((obs, was, show) -> {
+            tabPane.setShowChangedLines(show);
+            sessionManager.settings().showChangedLines = show;
             sessionManager.saveSettings();
         });
     }
@@ -351,6 +375,42 @@ public class NextPadApplication extends Application {
         } else {
             findBar.find(forward);
         }
+    }
+
+    /**
+     * Undo and Redo on the toolbar are greyed out when the active text tab has nothing to undo or redo,
+     * like Notepad++. They follow the editor in view: switching tabs, and an editor that replaces another
+     * in the same tab (a secure note being unlocked) is noticed when it takes the focus. A drawing keeps
+     * its own undo buttons, so for it (and with no editor) they stay enabled.
+     */
+    private void installUndoButtonState() {
+        var undo = toolBar.getUndoButton();
+        var redo = toolBar.getRedoButton();
+        CodeEditor[] bound = {null};
+        Runnable update = () -> {
+            CodeEditor editor = tabPane.getActiveEditor();
+            if (editor == bound[0] && (editor != null || !undo.disableProperty().isBound())) {
+                return;
+            }
+            bound[0] = editor;
+            undo.disableProperty().unbind();
+            redo.disableProperty().unbind();
+            if (editor == null) {
+                undo.setDisable(false);
+                redo.setDisable(false);
+                return;
+            }
+            // Read the observed values themselves: a ReactFX value only notifies again once it was read.
+            var canUndo = editor.getUndoManager().undoAvailableProperty();
+            var canRedo = editor.getUndoManager().redoAvailableProperty();
+            undo.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(
+                    () -> !Boolean.TRUE.equals(canUndo.getValue()), canUndo));
+            redo.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(
+                    () -> !Boolean.TRUE.equals(canRedo.getValue()), canRedo));
+        };
+        tabPane.getSelectionModel().selectedItemProperty().addListener((obs, old, now) -> update.run());
+        primaryStage.getScene().focusOwnerProperty().addListener((obs, old, now) -> update.run());
+        update.run();
     }
 
     /** Window title: "● notes.txt — NextPad" (the dot marks unsaved changes). */
@@ -704,6 +764,17 @@ public class NextPadApplication extends Application {
         }
         Document doc = new Document(content, path);
         doc.setLineEnding(lineEnding);
+        if (path != null && !drawing) {
+            // The backup is the unsaved text; what is on disk is what the change marks compare against.
+            try {
+                String onDisk = Files.readString(path, StandardCharsets.UTF_8);
+                if (!SecureNote.isSecureNote(onDisk)) {
+                    doc.setBaseline(onDisk);
+                }
+            } catch (IOException | RuntimeException e) {
+                doc.setBaseline(""); // the file is gone or unreadable: every line is unsaved
+            }
+        }
         if (path == null && name != null) {
             doc.setDisplayName(name);
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("(Untitled|Drawing) (\\d+)").matcher(name);
@@ -861,7 +932,8 @@ public class NextPadApplication extends Application {
         }
         try {
             writeDocument(doc.getFilePath(), doc);
-            doc.setModified(false);
+            doc.markSaved();
+            tabPane.markDocumentSaved(doc);
             tabPane.refreshAllTabTitles();
             showNotification("File saved: " + doc.getFileName());
             return true;
@@ -920,7 +992,8 @@ public class NextPadApplication extends Application {
         try {
             writeDocument(file.toPath(), doc);
             doc.setFilePath(file.toPath());
-            doc.setModified(false);
+            doc.markSaved();
+            tabPane.markDocumentSaved(doc);
             rememberFile(file);
             tabPane.refreshAllTabTitles();
             showNotification("File saved: " + doc.getFileName());
@@ -946,7 +1019,8 @@ public class NextPadApplication extends Application {
                     }
                     try {
                         writeDocument(doc.getFilePath(), doc);
-                        doc.setModified(false);
+                        doc.markSaved();
+                        tabPane.markDocumentSaved(doc);
                         savedCount++;
                     } catch (IOException e) {
                         AppDialog.error(primaryStage, "Couldn't save \u201C" + doc.getFileName() + "\u201D", e.getMessage());
@@ -1140,6 +1214,10 @@ public class NextPadApplication extends Application {
         javafx.scene.control.CheckBox showAll = new javafx.scene.control.CheckBox("Show all characters (spaces, tabs, line endings)");
         showAll.setSelected(toolBar.getShowAllCharactersButton().isSelected());
 
+        javafx.scene.control.CheckBox changedLines = new javafx.scene.control.CheckBox(
+                "Show changed lines (orange: not saved yet, green: saved in this session)");
+        changedLines.setSelected(menuBar.getShowChangedLinesItem().isSelected());
+
         // Seconds; 0 = never. A secret should only be on screen while it is being used.
         List<Integer> lockChoices = new ArrayList<>(List.of(15, 30, 60, 120, 300, 600, 0));
         if (!lockChoices.contains(settings.secureLockSeconds())) {
@@ -1227,8 +1305,8 @@ public class NextPadApplication extends Application {
         javafx.scene.control.Hyperlink folder = new javafx.scene.control.Hyperlink("Open settings folder");
         folder.setOnAction(e -> getHostServices().showDocument(sessionManager.settingsFolder().toUri().toString()));
 
-        VBox content = new VBox(10, fontRow, autoCloseRow, autoCloseNote, showAll, autoLockRow, autoLockNote, changePassword,
-                recoveryRow, recoveryReset, chainRow, chainNote, folder);
+        VBox content = new VBox(10, fontRow, autoCloseRow, autoCloseNote, showAll, changedLines, autoLockRow, autoLockNote,
+                changePassword, recoveryRow, recoveryReset, chainRow, chainNote, folder);
         content.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
 
         changePassword.setOnAction(e -> {
@@ -1269,6 +1347,7 @@ public class NextPadApplication extends Application {
         secureNotes.refreshStatus();
         sessionManager.saveSettings();
         toolBar.getShowAllCharactersButton().setSelected(showAll.isSelected()); // saves itself
+        menuBar.getShowChangedLinesItem().setSelected(changedLines.isSelected()); // its listener saves and applies
         sessionManager.autoCloseUnusedTabs(); // apply right away
     }
 

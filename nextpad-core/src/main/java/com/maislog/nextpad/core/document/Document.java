@@ -11,6 +11,12 @@ import java.util.Objects;
  * Represents a text document in the editor.
  */
 public class Document {
+    /**
+     * Documents longer than this do not get change marks: keeping a second copy of the text to compare
+     * against would cost too much memory. {@link #getBaseline()} is then null and nothing is marked.
+     */
+    public static final int MAX_TRACKED_CHARS = 4 * 1024 * 1024;
+
     private String content;
     private Path filePath;
     private Charset encoding;
@@ -18,6 +24,14 @@ public class Document {
     private boolean modified;
     private Language language;
     private String displayName;
+    /** The text as of the last save or open: what "changed" is measured against. Null when not tracked. */
+    private String baseline;
+    /**
+     * The text as it was when the document was opened, kept across saves: lines that differ from it but
+     * not from {@link #baseline} were changed and saved in this session. The same String as the baseline
+     * until the first save, so it costs nothing extra until then. Null when not tracked.
+     */
+    private String originalBaseline;
 
     public Document() {
         this("", null);
@@ -30,6 +44,8 @@ public class Document {
         this.lineEnding = LineEnding.LF;
         this.modified = false;
         this.language = Language.PLAIN_TEXT;
+        this.baseline = tracked(this.content);
+        this.originalBaseline = this.baseline;
     }
 
     public String getContent() {
@@ -87,6 +103,42 @@ public class Document {
 
     public void setModified(boolean modified) {
         this.modified = modified;
+    }
+
+    /**
+     * The text to compare against for change marks: what was on disk the last time this document was
+     * saved or opened. Null when the document is too large to track, or locked, so nothing is marked.
+     */
+    public String getBaseline() {
+        return baseline;
+    }
+
+    /**
+     * The text as it was when the document was opened, before any save in this session: what the
+     * "changed and saved" marks are measured against. Null when not tracked.
+     */
+    public String getOriginalBaseline() {
+        return originalBaseline;
+    }
+
+    /**
+     * Sets what is on disk when it is not the editor's text, e.g. a tab restored with unsaved changes
+     * from a backup: the file is the baseline, so the restored edits are marked. Also the original.
+     */
+    public void setBaseline(String diskText) {
+        this.baseline = diskText == null ? null : tracked(diskText.replace("\r\n", "\n"));
+        this.originalBaseline = this.baseline;
+    }
+
+    /** The document was just saved: its current text is the new baseline, and it is no longer modified. */
+    public void markSaved() {
+        this.baseline = tracked(content);
+        this.modified = false;
+    }
+
+    /** The baseline to keep for a text: it or null when the text is too big to keep a second copy of. */
+    private static String tracked(String text) {
+        return text != null && text.length() <= MAX_TRACKED_CHARS ? text : null;
     }
 
     public Language getLanguage() {
@@ -161,6 +213,8 @@ public class Document {
         this.lockedContent = Objects.requireNonNull(encryptedContent);
         this.secureKey = null;
         this.content = "";
+        this.baseline = null; // the text is gone, so there is nothing to compare against
+        this.originalBaseline = null;
     }
 
     /** Unlocks the note with its key and text (as read from the file; CRLF is turned into LF). */
@@ -168,6 +222,8 @@ public class Document {
         this.secureKey = Objects.requireNonNull(key);
         this.lockedContent = null;
         this.content = Objects.requireNonNullElse(text, "").replace("\r\n", "\n");
+        this.baseline = tracked(this.content);
+        this.originalBaseline = this.baseline;
     }
 
     /** The encrypted content of a locked note, or null. */

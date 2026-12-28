@@ -53,4 +53,67 @@ class DocumentTest {
         assertFalse(doc.isLocked());
         assertEquals("password: hunter2", doc.getContent());
     }
+
+    @Test
+    void baselineIsTheTextAsOpenedAndMovesOnSave() {
+        Document doc = Document.fromFileText("one\ntwo\n", Path.of("a.txt"));
+        assertEquals("one\ntwo\n", doc.getBaseline(), "a file opens at what is on disk");
+
+        doc.setContent("one\ntwo\nthree\n");
+        assertTrue(doc.isModified());
+        assertEquals("one\ntwo\n", doc.getBaseline(), "editing does not move the baseline");
+
+        doc.markSaved();
+        assertFalse(doc.isModified());
+        assertEquals("one\ntwo\nthree\n", doc.getBaseline(), "saving moves the baseline");
+    }
+
+    @Test
+    void hugeDocumentsAreNotTracked() {
+        String small = "x".repeat(Document.MAX_TRACKED_CHARS);
+        Document tracked = new Document(small, Path.of("a.txt"));
+        assertEquals(small, tracked.getBaseline());
+
+        Document huge = new Document(small + "y", Path.of("b.txt"));
+        assertNull(huge.getBaseline(), "a second copy of a huge text is not kept");
+
+        huge.markSaved();
+        assertNull(huge.getBaseline());
+        assertFalse(huge.isModified());
+    }
+
+    @Test
+    void lockingForgetsTheBaselineAndUnlockingSetsItAgain() throws Exception {
+        Document doc = new Document("secret text", Path.of("a.npsecret"));
+        doc.setSecureKey(SecureNote.create("pw".toCharArray()));
+        assertEquals("secret text", doc.getBaseline());
+
+        String file = doc.getFileContent();
+        doc.lock(file);
+        assertNull(doc.getBaseline(), "a locked note keeps no text to compare against");
+
+        SecureNote.Opened opened = SecureNote.open(file, "pw".toCharArray());
+        doc.unlock(opened.key(), opened.text());
+        assertEquals("secret text", doc.getBaseline());
+    }
+
+    @Test
+    void originalBaselineStaysAcrossSaves() {
+        Document doc = Document.fromFileText("one\ntwo\n", Path.of("a.txt"));
+        assertSame(doc.getBaseline(), doc.getOriginalBaseline(), "no extra copy before the first save");
+
+        doc.setContent("ONE\ntwo\n");
+        doc.markSaved();
+        assertEquals("ONE\ntwo\n", doc.getBaseline());
+        assertEquals("one\ntwo\n", doc.getOriginalBaseline(), "the text as opened is kept");
+    }
+
+    @Test
+    void restoredTabComparesAgainstTheFileOnDisk() {
+        Document doc = new Document("edited\n", Path.of("a.txt")); // the backup's unsaved text
+        doc.setBaseline("on disk\r\n");
+        assertEquals("on disk\n", doc.getBaseline(), "CRLF is turned into LF, like the editor's text");
+        assertEquals("on disk\n", doc.getOriginalBaseline());
+        assertEquals("edited\n", doc.getContent());
+    }
 }

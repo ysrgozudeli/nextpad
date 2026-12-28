@@ -32,6 +32,7 @@ Column editing, find & replace, checklists, a JWT decoder, a cron explainer and 
 - `Tab` / `Shift+Tab` indent and unindent every selected line (4 spaces)
 - Control characters (NUL, ESC, DEL, ...) shown as dark badges like Notepad++, so you can spot them
 - **Show All Characters** (toolbar `¶` or *View*): spaces as dots, tabs as lines, line endings as `CR` `LF` badges
+- **Changed lines** marked beside the line numbers like Notepad++: orange until saved, green once saved this session
 - Windows (CRLF) files keep their line endings when saved; the status bar shows CRLF or LF
 - Markdown files (`.md`) open with the live preview next to them; editor and preview scroll together
 - Reopens your tabs exactly as you left them (cursor, scroll, preview), unsaved work included: closing never asks to save
